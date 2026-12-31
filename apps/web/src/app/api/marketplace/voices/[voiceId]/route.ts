@@ -29,7 +29,8 @@ export async function GET(
       );
     }
 
-    const origin = new URL(request.url).origin;
+    const forwardedHost = request.headers.get('x-forwarded-host');
+    const origin = forwardedHost ? `https://${forwardedHost}` : new URL(request.url).origin;
     return NextResponse.json({
       success: true,
       data: {

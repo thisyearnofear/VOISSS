@@ -64,7 +64,10 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     // Merged catalog: on-chain licensed listings + platform (ElevenLabs)
     // voices. Origin is passed so the catalog fetch can use the same-origin
     // /api/voices proxy where one is configured.
-    const origin = new URL(req.url).origin;
+    // nginx proxies with Host set to the workers.dev origin and the
+    // public host in X-Forwarded-Host — prefer it for public URLs.
+    const forwardedHost = req.headers.get('x-forwarded-host');
+    const origin = forwardedHost ? `https://${forwardedHost}` : new URL(req.url).origin;
     const voices = await getMarketplaceCatalog(
       {
         language,

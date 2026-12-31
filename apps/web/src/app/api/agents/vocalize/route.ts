@@ -160,6 +160,10 @@ export async function POST(req: NextRequest): Promise<Response> {
       }, { status: 403 });
     }
 
+    // Marketplace callers pass the catalog id (`platform_<id>`), but the
+    // provider API only understands the raw provider voice id.
+    const generationVoiceId = generationLicenseContext.providerVoiceId || voiceId;
+
     if (preview !== true && !agentAddress) {
       return NextResponse.json({
         success: false,
@@ -384,7 +388,7 @@ export async function POST(req: NextRequest): Promise<Response> {
         // Payment successful, generate voice
         const response = await generateAndReturnVoice(
           text,
-          voiceId,
+          generationVoiceId,
           effectiveAgentAddress,
           characterCount,
           paymentResult.cost,
@@ -438,7 +442,7 @@ export async function POST(req: NextRequest): Promise<Response> {
       console.log(`✨ Streaming preview without payment (gasless magic moment)`);
       return streamPreviewVoice(
         text,
-        voiceId,
+        generationVoiceId,
         effectiveAgentAddress,
         characterCount,
         recordingId,
@@ -460,7 +464,7 @@ export async function POST(req: NextRequest): Promise<Response> {
         // Payment successful via credits or tier
         const response = await generateAndReturnVoice(
           text,
-          voiceId,
+          generationVoiceId,
           effectiveAgentAddress,
           characterCount,
           paymentResult.cost,
