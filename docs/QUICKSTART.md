@@ -6,7 +6,7 @@ Live app: https://voisss.famile.xyz
 
 ## Prerequisites
 
-- Node.js 18+
+- Node.js 22.18+
 - pnpm 8+
 - Git
 
@@ -103,9 +103,9 @@ apps/web/                  focused Next/vinext web app and API
 packages/shared/           shared types, pricing, route registry, license schemas
 packages/ui/               shared UI primitives
 packages/sdk/              SDK work in progress
-services/voisss-backend/   legacy backend service outside the focused web API
-apps/mobile-flutter/       separate Voice the Silence experiment
-apps/flutter-backend-serverpod/ separate Serverpod backend for that experiment
+services/voisss-backend/   production backend for legacy/long-running voice, transform, dubbing, and export routes
+apps/mobile-flutter/       archived Voice the Silence experiment
+apps/flutter-backend-serverpod/ archived Serverpod backend for that experiment
 ```
 
 Legacy hackathon surfaces may still exist in history or as explicit 410 compatibility endpoints. The route registry at `packages/shared/src/api/routes.ts` is the canonical machine-readable inventory.
@@ -117,6 +117,7 @@ Legacy hackathon surfaces may still exist in history or as explicit 410 compatib
 | [GETTING_STARTED.md](./GETTING_STARTED.md) | User/contributor/developer entry points |
 | [AGENT_API.md](./AGENT_API.md) | Focused agent API, x402, manifests, receipts |
 | [BLOCKCHAIN.md](./BLOCKCHAIN.md) | Contract behavior, payment boundaries, treasury caveat |
+| [ARKIV_INTEGRATION.md](./ARKIV_INTEGRATION.md) | Experimental Rabdi evidence archiving |
 | [MARKET_POSITIONING.md](./MARKET_POSITIONING.md) | Market and acquisition strategy |
 
 ## Common issues

@@ -1,5 +1,7 @@
 # VOISSS — Expenses Disclosure (Hackathon Period)
 
+> **Current status:** archived/reference-only — Historical hackathon expense template. It is not a current accounting or operations document.
+
 **Required by hackathon rules.** Disclose all marketing and customer acquisition spend during the hackathon period. Fill in the actual values.
 
 ---

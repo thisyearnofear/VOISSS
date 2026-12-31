@@ -94,6 +94,10 @@ apps/web/
     └── .well-known/      # Agent discovery (ai-plugin.json)
 ```
 
+### Worker-compatible shared imports
+
+Do not import `@voisss/shared/server` into Worker routes unless the entire server barrel is known to be workerd-compatible. The barrel re-exports database modules whose `pg` dependency can crash Worker module evaluation before request handling. Deep-import focused modules instead (for example `@voisss/shared/services/server-initialization` or `@voisss/shared/services/ai`). After changing these imports, validate with `pnpm build:vinext` and `pnpm start:vinext`; affected routes should return controlled responses rather than failing module evaluation with Cloudflare error 1101.
+
 ### Agent protocol posture
 
 VOISSS exposes machine discovery (`/llms.txt`, `/.well-known/agent.json`,

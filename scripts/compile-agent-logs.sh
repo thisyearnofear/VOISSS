@@ -6,11 +6,14 @@
 #
 # Usage: bash scripts/compile-agent-logs.sh
 #   ADMIN_API_KEY=... bash scripts/compile-agent-logs.sh  (for authenticated endpoints)
-# Output: docs/AGENT_EXECUTION_LOGS.md
+# Output: docs/history/AGENT_EXECUTION_LOGS.md
+#
+# Historical hackathon evidence compiler. Several queried product surfaces are retired;
+# keep the generated output in docs/history rather than treating it as current status.
 
 set -e
 
-OUTPUT_FILE="docs/AGENT_EXECUTION_LOGS.md"
+OUTPUT_FILE="docs/history/AGENT_EXECUTION_LOGS.md"
 APP_URL="${NEXT_PUBLIC_APP_URL:-https://voisss.famile.xyz}"
 
 # ─── Helpers ──────────────────────────────────────────────────────────────────

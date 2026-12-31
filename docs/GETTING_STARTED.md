@@ -89,6 +89,10 @@ The advanced clone flow can archive reference samples to IPFS and create an Elev
 
 When `VoiceLicenseMarket` is configured, original recordings can be listed with a contributor-selected price and permitted-use scope. The marketplace indexer only surfaces inventory where the listing contributor matches the referenced `VoiceRecords` owner. Missing, private, or owner-mismatched inventory is excluded rather than sold as unverifiable supply.
 
+### 6. Optionally archive analysis evidence
+
+The advanced Studio evidence flow can analyze the active version after sign-in, then — only after explicit public-data consent — write the analysis artifact to Arkiv Rabdi Testnet and transfer entity ownership to the contributor wallet. This is experimental evidence, not legal proof or marketplace license evidence by itself. See [ARKIV_INTEGRATION.md](./ARKIV_INTEGRATION.md).
+
 ---
 
 ## What is retired

@@ -1,5 +1,7 @@
 # VOISSS — Customer Evidence
 
+> **Current status:** archived/reference-only — Historical hackathon evidence template. It is not a current customer-evidence record or product document.
+
 **Required by hackathon rules.** Provide contact information and testimonials from real users/customers of your project.
 
 ---

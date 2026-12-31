@@ -1,5 +1,7 @@
 # Voice the Silence — Serverpod Hackathon Plan
 
+> **Current status:** archived/reference-only — Historical experiment plan for a separate Flutter/Serverpod prototype. It is not part of the focused VOISSS web product.
+
 **Event:** "Build Something Real" (BuilderBase / Serverpod)
 **Deadline:** October 14, 2026 (submissions) — winners ~October 22
 **Prize pool:** $20,000 ($10k cash + $10k Serverpod Cloud credits)

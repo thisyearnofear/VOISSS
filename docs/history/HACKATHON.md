@@ -69,7 +69,7 @@ Setup: `GEMINI_API_KEY=your_key` in `apps/web/.env.local`
 ### For AI Builders & Indie Developers
 - **Pay-per-character pricing** (~$0.000001/char) — no monthly subscription barrier
 - **Multi-chain payments** — Base, Arbitrum, Optimism, Polygon, Ethereum
-- **Full API + SKILL.md** — [SKILL.md](../SKILL.md) is a machine-readable skill that any AI agent can execute
+- **Full API + SKILL.md** — [SKILL.md](../../SKILL.md) is a machine-readable skill that any AI agent can execute
 
 ### New Roles Created
 - **Voice Mission Creator** — curates community voice campaigns, earns engagement rewards
@@ -118,7 +118,7 @@ cp apps/web/.env.example apps/web/.env.local
 pnpm dev:web  # http://localhost:4445
 ```
 
-See [GETTING_STARTED.md](./GETTING_STARTED.md) for full setup.
+See [GETTING_STARTED.md](../GETTING_STARTED.md) for full setup.
 
 ---
 

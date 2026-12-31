@@ -131,18 +131,19 @@ Some implementation files remain as explicit 410 compatibility endpoints so old 
 
 | Doc | Contents |
 |-----|----------|
-| [QUICKSTART.md](./docs/QUICKSTART.md) | Setup and operational commands |
+| [GETTING_STARTED.md](./docs/GETTING_STARTED.md) | Product and API integration quickstart |
+| [QUICKSTART.md](./docs/QUICKSTART.md) | Local development setup and operational commands |
 | [AGENT_API.md](./docs/AGENT_API.md) | Focused agent API, x402 flow, license manifests, receipts |
 | [BLOCKCHAIN.md](./docs/BLOCKCHAIN.md) | Contract inventory and payment notes |
 | [MARKET_POSITIONING.md](./docs/MARKET_POSITIONING.md) | Industry landscape, acquisition logic, consumer/business trends, 90-day strategy |
 | [XLAYER_POST_QUANTUM_SEASON.md](./docs/XLAYER_POST_QUANTUM_SEASON.md) | Backup assessment for PQ-signed voice-consent/licensing receipts |
 | [ARKIV_INTEGRATION.md](./docs/ARKIV_INTEGRATION.md) | Arkiv insight/human-likeness assessment evidence layer |
 
-Older hackathon documents remain in `docs/` for history, but the README surfaces above describe the current focused product.
+Historical hackathon, retired-experiment, and superseded design documents are consolidated in [docs/history](./docs/history/README.md). The README surfaces above describe the current focused product and are authoritative when they conflict with historical documents.
 
 ## Related experiment: Voice the Silence
 
-`apps/mobile` is an archived Expo/Scroll prototype and is not a supported product surface. Voice the Silence is a separate Flutter/Serverpod experiment in `apps/mobile-flutter` and `apps/flutter-backend-serverpod`. Neither is the core web marketplace flow. Any future contributor supply from those experiments must use explicit opt-in consent and machine-readable license terms before becoming VOISSS license inventory.
+`apps/mobile` is an archived Expo/Scroll prototype and is not a supported product surface. Voice the Silence is a separate archived Flutter/Serverpod experiment in `apps/mobile-flutter` and `apps/flutter-backend-serverpod` (historical plan: [docs/history/VOICE_THE_SILENCE.md](./docs/history/VOICE_THE_SILENCE.md)). Neither is the core web marketplace flow. Any future contributor supply from those experiments must use explicit opt-in consent and machine-readable license terms before becoming VOISSS license inventory.
 
 ## Tech stack
 

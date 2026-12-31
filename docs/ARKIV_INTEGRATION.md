@@ -84,14 +84,26 @@ Rabdi caps initial entity lifetimes at about 182 days. VOISSS therefore uses:
 Entities are created with `permissionlessExtension: true`, so their expiry can be extended without transferring control back to VOISSS. The previous Braga-era 365/730-day initial expirations are not available on Rabdi.
 
 ### 5. Idempotent Writes
-Include the `Idempotency-Key` header for best-effort duplicate prevention. The current cache is process memory, so it is not globally atomic across serverless isolates.
+Include the `Idempotency-Key` header for best-effort duplicate prevention. The current cache is process memory, so it is not globally atomic across serverless isolates. The Studio flow generates one key per completed analysis and reuses it across archive retries.
 
 ### 6. Advanced Querying
-Combinable query filters: `ownerAddress`, `entityType`, `createdAfter`, `createdBefore`, `searchTerm`, with offset-based pagination internally. Search remains a client-side fallback over the returned page.
+Combinable query filters: `ownerAddress`, `entityType`, `createdAfter`, `createdBefore`, and `searchTerm`, plus `limit` and `offset` pagination. `limit` is capped at 100 results per page. `searchTerm` currently matches title metadata only; it is not full-text search over transcripts or other payload fields. Owner-filtered queries bypass the short-lived query cache so newly archived contributor evidence is visible immediately.
 
 ### 7. Explorer Verification
 Every entity links to the Rabdi explorer at:
 `https://rabdi.explorer.arkiv.network/entity/{entityKey}`
+
+### 8. Contributor Studio UX
+The contributor-facing Studio flow is explicitly opt-in:
+
+1. **Analyze active version** runs transcription, metadata generation, and automated assessment first. Nothing is archived automatically.
+2. Analysis and archiving both require wallet sign-in. If the contributor is signed out, the analysis action prompts sign-in first; nothing is archived automatically.
+3. After reviewing the analysis, the contributor must check a consent box confirming that the complete artifact will be public on Arkiv Rabdi Testnet.
+4. When an assessment exists, the UI uses `/api/arkiv/save-batch` so the insight and assessment are created and linked as one evidence flow. Without an assessment, it falls back to `/api/arkiv/save-insight`.
+5. The success state links the analysis entity, assessment entity when present, and ownership-transfer transaction, and states that the artifact is owned by the contributor wallet.
+6. The evidence archive is owner-scoped, debounces title search, and pages through results 20 at a time using the public `offset` query parameter.
+
+The archive UI still treats these artifacts as experimental evidence signals, not legal proof or identity verification, and renewal UX is pending.
 
 ---
 
@@ -119,7 +131,10 @@ curl -X POST https://voisss.famile.xyz/api/arkiv/save-insight \
 
 ### 2. Query entities
 ```bash
-curl "https://voisss.famile.xyz/api/arkiv/query?entityType=VoiceInsight&ownerAddress=0xYourWallet&limit=5"
+curl "https://voisss.famile.xyz/api/arkiv/query?entityType=VoiceInsight&ownerAddress=0xYourWallet&limit=5&offset=0"
+
+# Next page:
+curl "https://voisss.famile.xyz/api/arkiv/query?entityType=VoiceInsight&ownerAddress=0xYourWallet&limit=5&offset=5"
 ```
 
 ### 3. Verify on Arkiv Explorer
@@ -214,7 +229,8 @@ Production rollout status as of 2026-12-31:
 
 - `ARKIV_ACCESS_KEY` and the funded writer `ARKIV_PRIVATE_KEY` are configured on the production `voisss-web` Worker.
 - The Rabdi migration is deployed; `/api/health` reports `network: "rabdi-testnet"`, `chainId: 7794095`, and `accessKeyConfigured: true`.
-- The production read path was verified through `/api/arkiv/query`; unauthenticated writes correctly return 401.
+- The contributor-facing evidence UX is deployed through commit `0f828e1` (`voisss-web` version `bd95214c-d7a1-4d14-b9c4-6b314c1533c0`), including the sign-in-first analysis flow, consent-gated archiving copy, and the worker-compatible analysis-service import fix.
+- The production read path was verified through `/api/arkiv/query`, including distinct `offset=0` and `offset=1` pages; unauthenticated analysis and evidence writes correctly return 401.
 - Service-level Rabdi writes, ownership transfer, batch certificate linkage, and typed reads were smoke-tested before deployment with short-lived test entities.
 
 Before relying on contributor-facing evidence:

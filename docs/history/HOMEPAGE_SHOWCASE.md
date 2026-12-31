@@ -1,5 +1,7 @@
 # Homepage Hero — "Real Human vs. Licensed AI" Showcase
 
+> **Current status:** archived/reference-only — Historical design note for a removed homepage showcase. The referenced `OriginalVsAiShowcase` component and `/studio` contributor funnel are not current product surfaces.
+
 The homepage (`apps/web/src/app/page.tsx`) places a side-by-side waveform
 comparison directly under the hero CTAs. It shows the same sentence
 spoken first by a real human narrator, then synthesized by an AI voice
