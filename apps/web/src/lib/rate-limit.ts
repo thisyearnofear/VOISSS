@@ -24,14 +24,17 @@ interface RateLimitEntry {
 class RateLimiter {
   private requests = new Map<string, RateLimitEntry>();
   private config: RateLimitConfig;
+  private lastCleanup = 0;
 
   constructor(config: RateLimitConfig) {
     this.config = config;
-    // Cleanup old entries periodically
-    setInterval(() => this.cleanup(), config.interval);
+    // No setInterval: timers are disallowed in the Cloudflare Workers global
+    // scope and pointless in an ephemeral isolate. Cleanup runs lazily inside
+    // check(), at most once per configured interval.
   }
 
   async check(identifier: string): Promise<{ success: boolean; limit: number; remaining: number; reset: number }> {
+    this.maybeCleanup();
     const now = Date.now();
     const entry = this.requests.get(identifier);
 
@@ -69,10 +72,22 @@ class RateLimiter {
     };
   }
 
-  private cleanup(): void {
+  private maybeCleanup(): void {
     const now = Date.now();
+    if (now - this.lastCleanup < this.config.interval) return;
+    this.lastCleanup = now;
     for (const [key, entry] of this.requests.entries()) {
       if (now > entry.resetTime) {
+        this.requests.delete(key);
+      }
+    }
+    // Hard cap on live keys so a flood of distinct identifiers cannot grow
+    // the map without bound even within a single interval.
+    const cap = this.config.uniqueTokenPerInterval * 4;
+    if (this.requests.size > cap) {
+      let dropped = this.requests.size - cap;
+      for (const key of this.requests.keys()) {
+        if (dropped-- <= 0) break;
         this.requests.delete(key);
       }
     }
