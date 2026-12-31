@@ -1,10 +1,14 @@
-export const PROJECT_ATTRIBUTE = "VOISSS_BRAGA_CHALLENGE_V1";
-export const ARKIV_EXPLORER_BASE = "https://explorer.braga.hoodi.arkiv.network/entity";
+export const PROJECT_ATTRIBUTE = "VOISSS_RABDI_EVIDENCE_V1";
+export const ARKIV_NETWORK = "rabdi-testnet";
+export const ARKIV_NETWORK_LABEL = "Rabdi Testnet";
+export const ARKIV_CHAIN_ID = 7794095;
+export const ARKIV_EXPLORER_BASE = "https://rabdi.explorer.arkiv.network/entity";
+export const ARKIV_TX_EXPLORER_BASE = "https://rabdi.explorer.arkiv.network/tx";
 
 export const EXPIRY_CONFIG = {
   WORKING: { days: 30, color: "yellow", label: "Working (30 days)" },
-  ARCHIVE: { days: 365, color: "blue", label: "Archive (1 year)" },
-  PERMANENT: { days: 730, color: "green", label: "Certificate (2 years)" },
+  ARCHIVE: { days: 182, color: "blue", label: "Archive (max initial lifetime, renewable)" },
+  PERMANENT: { days: 182, color: "green", label: "Certificate (max initial lifetime, renewable)" },
 } as const;
 
 export function getExpiryCountdown(expiresAt: number, totalDays: number): string {
@@ -24,5 +28,5 @@ export function getArkivExplorerUrl(entityKey: string): string {
 }
 
 export function getArkivTxExplorerUrl(txHash: string): string {
-  return `https://explorer.braga.hoodi.arkiv.network/tx/${txHash}`;
+  return `${ARKIV_TX_EXPLORER_BASE}/${txHash}`;
 }

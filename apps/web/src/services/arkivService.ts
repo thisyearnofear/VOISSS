@@ -1,4 +1,4 @@
-export const PROJECT_ATTRIBUTE = "VOISSS_BRAGA_CHALLENGE_V1";
+export const PROJECT_ATTRIBUTE = "VOISSS_RABDI_EVIDENCE_V1";
 
 export interface VoiceInsightPayload {
   transcript: string;
@@ -100,7 +100,7 @@ export async function saveHumanityCertificate(
 }
 
 /**
- * Batch save a VoiceInsight + HumanityCertificate pair in a single transaction.
+ * Batch save a VoiceInsight + HumanityCertificate pair as a linked evidence flow.
  * Preferred over separate calls to minimize gas and network overhead.
  */
 export async function saveInsightWithCertificate(
@@ -166,10 +166,10 @@ export async function queryHumanityCertificates(
   return res.json();
 }
 
-export function getBragaExplorerUrl(txHash: string): string {
-  return `https://explorer.braga.hoodi.arkiv.network/tx/${txHash}`;
+export function getArkivTxExplorerUrl(txHash: string): string {
+  return `https://rabdi.explorer.arkiv.network/tx/${txHash}`;
 }
 
-export function getBragaEntityUrl(entityKey: string): string {
-  return `https://explorer.braga.hoodi.arkiv.network/entity/${entityKey}`;
+export function getArkivEntityUrl(entityKey: string): string {
+  return `https://rabdi.explorer.arkiv.network/entity/${entityKey}`;
 }

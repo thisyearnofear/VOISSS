@@ -18,7 +18,7 @@ import {
 import {
   saveVoiceInsight,
   saveHumanityCertificate,
-  getBragaExplorerUrl,
+  getArkivTxExplorerUrl,
 } from "@/services/arkivService";
 
 interface StudioInsightsPanelProps {
@@ -578,7 +578,7 @@ export default function StudioInsightsPanel({
                   {arkivSaveStatus === "idle" && (
                     <div className="flex items-center justify-between gap-3">
                       <p className="text-xs text-gray-500">
-                        Optional: archive this analysis to Arkiv Braga Testnet. Nothing is written automatically.
+                        Optional: archive this analysis to Arkiv Rabdi Testnet. Initial entities live up to ~182 days and can be renewed. Nothing is written automatically.
                       </p>
                       <button
                         type="button"
@@ -593,7 +593,7 @@ export default function StudioInsightsPanel({
                     <div className="flex items-center gap-2">
                       <Loader2 className="w-3 h-3 animate-spin text-indigo-400" />
                       <p className="text-xs text-indigo-300 font-medium">
-                        Archiving to Arkiv Braga Testnet...
+                        Archiving to Arkiv Rabdi Testnet...
                       </p>
                     </div>
                   )}
@@ -601,12 +601,12 @@ export default function StudioInsightsPanel({
                     <div className="space-y-1">
                       <p className="text-xs text-emerald-300 font-bold flex items-center gap-1.5">
                         <Check className="w-3 h-3" />
-                        Archived to Arkiv Braga Testnet
+                        Archived to Arkiv Rabdi Testnet
                       </p>
                       <div className="flex items-center gap-2 flex-wrap">
                         {arkivResult.insightTx && (
                           <a
-                            href={getBragaExplorerUrl(arkivResult.insightTx)}
+                            href={getArkivTxExplorerUrl(arkivResult.insightTx)}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="inline-flex items-center gap-1 text-[10px] text-indigo-400 hover:text-indigo-300 underline underline-offset-2"
@@ -617,7 +617,7 @@ export default function StudioInsightsPanel({
                         )}
                         {arkivResult.certTx && (
                           <a
-                            href={getBragaExplorerUrl(arkivResult.certTx)}
+                            href={getArkivTxExplorerUrl(arkivResult.certTx)}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="inline-flex items-center gap-1 text-[10px] text-emerald-400 hover:text-emerald-300 underline underline-offset-2"

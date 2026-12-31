@@ -26,7 +26,7 @@ import {
 import {
   queryVoiceInsights,
   queryHumanityCertificates,
-  getBragaEntityUrl,
+  getArkivEntityUrl,
   type ArkivEntity,
 } from "@/services/arkivService";
 
@@ -107,7 +107,7 @@ function MemoryCard({
               </span>
               <span className="flex items-center gap-1">
                 <Database className="w-3 h-3" />
-                Braga Testnet
+                Rabdi Testnet
               </span>
             </div>
           </div>
@@ -260,7 +260,7 @@ function MemoryCard({
               {/* Arkiv Links */}
               <div className="flex items-center gap-3">
                 <a
-                  href={getBragaEntityUrl(entity.key)}
+                  href={getArkivEntityUrl(entity.key)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white/5 hover:bg-white/10 border border-white/[0.06] rounded-lg text-[10px] font-bold uppercase tracking-wider text-gray-400 hover:text-white transition-colors"
@@ -366,7 +366,7 @@ export default function ArkivMemoryExplorer({
               Evidence archive
             </h3>
             <p className="text-xs text-gray-500 font-medium">
-              Decentralized voice insights on Arkiv Braga Testnet
+              Decentralized voice insights on Arkiv Rabdi Testnet
             </p>
           </div>
         </div>
@@ -443,7 +443,7 @@ export default function ArkivMemoryExplorer({
       {isLoading && entities.length === 0 && (
         <div className="flex flex-col items-center justify-center py-12 gap-3">
           <div className="w-8 h-8 border-2 border-purple-500 border-t-transparent rounded-full animate-spin" />
-          <p className="text-sm text-gray-500">Querying Braga Testnet...</p>
+          <p className="text-sm text-gray-500">Querying Rabdi Testnet...</p>
         </div>
       )}
 
@@ -497,7 +497,7 @@ export default function ArkivMemoryExplorer({
           <div className="flex items-center gap-2">
             <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
             <span className="text-[10px] text-gray-600">
-              Braga Testnet · Chain ID 60138453102
+              Rabdi Testnet · Chain ID 7794095 · ~182d initial lifetime, renewable
             </span>
           </div>
         </div>

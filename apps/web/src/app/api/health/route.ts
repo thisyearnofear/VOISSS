@@ -29,7 +29,11 @@ export async function GET() {
       },
       arkiv: {
         configured: !!(process.env.ARKIV_PRIVATE_KEY),
-        network: "braga-testnet",
+        accessKeyConfigured: !!(process.env.ARKIV_ACCESS_KEY),
+        network: "rabdi-testnet",
+        chainId: 7794095,
+        initialLifetimeDays: 182.5,
+        renewable: true,
         status: "experimental contributor insight/human-likeness assessment evidence layer",
       },
     },

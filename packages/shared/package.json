@@ -28,7 +28,7 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
-    "@arkiv-network/sdk": "^0.6.0",
+    "@arkiv-network/sdk": "^1.0.1",
     "@coinbase/cdp-sdk": "1.44.0",
     "@google/generative-ai": "0.24.1",
     "@neynar/nodejs-sdk": "^1.71.0",

@@ -67,7 +67,7 @@ apps/web/
 │   ├── app/              # App Router (Next.js 15, deployed via vinext/Vite)
 │   │   ├── api/          # API routes
 │   │   │   ├── agents/   # External agent integration
-│   │   │   ├── arkiv/    # Arkiv Braga Testnet data layer
+│   │   │   ├── arkiv/    # Arkiv Rabdi Testnet data layer
 │   │   │   ├── elevenlabs/
 │   │   │   ├── missions/  # retired compatibility endpoints (410)
 │   │   │   └── tools/    # Webhook tools for ElevenLabs agent
@@ -187,7 +187,8 @@ NEXT_PUBLIC_VOICE_RECORDS_CONTRACT=0x32bd629fBD5096b37f1cAee011A7E481A09Ac54D
 NEXT_PUBLIC_VOICE_LICENSE_MARKET_ADDRESS=
 
 # Optional
-ARKIV_PRIVATE_KEY=            # Arkiv evidence experiments, server-only
+ARKIV_PRIVATE_KEY=            # Arkiv Rabdi evidence experiments, server-only; writer needs testnet tGLM
+ARKIV_ACCESS_KEY=             # optional Arkiv RPC access key; empty uses public rate-limited RPC
 ADMIN_API_KEY=
 VOISSS_ENABLE_DEV_CREDITS=false # local-only process-memory credits escape hatch
 ```
@@ -200,7 +201,7 @@ Never read secrets through `NEXT_PUBLIC_*` fallbacks. Anything with that prefix 
 - **Base**: Wallet-signed contributor provenance and license transactions
 - **IPFS/Pinata**: Decentralized audio storage
 - **x402**: Micropayments on Base (USDC) via Coinbase CDP Facilitator
-- **Arkiv Braga Testnet**: Decentralized data layer for voice insights and human-likeness assessment evidence (chain ID 60138453102)
+- **Arkiv Rabdi Testnet**: Decentralized data layer for voice insights and human-likeness assessment evidence (chain ID 7794095)
 
 ## Testing Agent Endpoints
 

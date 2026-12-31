@@ -1,33 +1,48 @@
 /**
- * Server-side Arkiv public client for querying Braga Testnet
+ * Server-side Arkiv public client for querying Rabdi.
  *
- * Query capabilities enhanced for challenge scoring:
- * - Numeric time-range queries via gt()/lt() on createdAt
- * - Pagination with hasNextPage / next()
+ * Query capabilities preserved across the SDK 1.x migration:
+ * - Numeric u64 time-range queries via gt()/lt() on createdAt
+ * - Offset pagination with count-based hasNextPage
  * - Combinable filters (owner + type + time range + search)
  * - In-memory caching with TTL for repeated queries
  */
 
-import { createPublicClient, http } from "@arkiv-network/sdk";
-import { braga } from "@arkiv-network/sdk/chains";
-import { eq, gt, lt } from "@arkiv-network/sdk/query";
+import { createPublicClient } from "@arkiv-network/sdk";
+import { rabdi } from "@arkiv-network/sdk/chains";
+import { and, desc, eq, gt, lt, type Expression } from "@arkiv-network/sdk/query";
+import {
+  addr,
+  key as arkivKey,
+  SCHEMA_ATTRIBUTE,
+  str,
+  u64,
+  type ArkivValue,
+} from "@arkiv-network/sdk/schema";
+import { http } from "viem";
 import { PROJECT_ATTRIBUTE } from "./arkiv-constants";
+import {
+  arkivValueToPrimitive,
+  decodeJsonPayload,
+  HUMANITY_CERTIFICATE_SCHEMA_NAME,
+  VOICE_INSIGHT_SCHEMA_NAME,
+} from "./arkiv-schema";
 
 /**
  * Simple in-memory cache for Arkiv query results.
  * Reduces RPC calls for frequently accessed queries.
  */
 class ArkivQueryCache {
-  private cache = new Map<string, { result: any; expiresAt: number }>();
+  private cache = new Map<string, { result: QueryResult; expiresAt: number }>();
   private lastCleanup = Date.now();
   private readonly CLEANUP_INTERVAL = 5 * 60 * 1000; // 5 minutes
   private readonly TTL = 30 * 1000; // 30 seconds — short TTL since data changes
 
-  private getCacheKey(endpoint: string, filters: Record<string, any>): string {
+  private getCacheKey(endpoint: string, filters: object): string {
     return `${endpoint}:${JSON.stringify(filters)}`;
   }
 
-  get(endpoint: string, filters: Record<string, any>): any | undefined {
+  get(endpoint: string, filters: object): QueryResult | undefined {
     this.maybeCleanup();
     const key = this.getCacheKey(endpoint, filters);
     const entry = this.cache.get(key);
@@ -37,7 +52,7 @@ class ArkivQueryCache {
     return undefined;
   }
 
-  set(endpoint: string, filters: Record<string, any>, result: any): void {
+  set(endpoint: string, filters: object, result: QueryResult): void {
     const key = this.getCacheKey(endpoint, filters);
     this.cache.set(key, {
       result,
@@ -63,10 +78,12 @@ class ArkivQueryCache {
 
 const queryCache = new ArkivQueryCache();
 
-const publicClient = createPublicClient({
-  chain: braga,
-  transport: http(),
-});
+function getPublicClient() {
+  return createPublicClient({
+    chain: rabdi({ accessKey: process.env.ARKIV_ACCESS_KEY ?? "" }),
+    transport: http(),
+  });
+}
 
 export interface QueryFilters {
   ownerAddress?: string;
@@ -90,53 +107,163 @@ export interface QueryResult {
   }[];
   hasNextPage: boolean;
   /**
-   * Fetches the next page of results by advancing the underlying QueryResult.
+   * Fetches the next page of results by advancing the underlying query offset.
    * Returns the newly fetched entities and whether more pages exist.
    */
   nextPage?: () => Promise<{ entities: QueryResult["entities"]; hasNextPage: boolean }>;
 }
 
-function mapEntity(entity: {
-  key: string;
-  toJson: () => Record<string, unknown>;
-  attributes: { key: string; value: string | number }[];
-  owner?: string;
-  creator?: string;
-}) {
+type RawEntityRow = {
+  $key: `0x${string}`;
+  $owner?: `0x${string}`;
+  $creator?: `0x${string}`;
+  $attributes?: Readonly<Record<string, ArkivValue>>;
+};
+
+const OUTPUT_ATTRIBUTE_KEYS = [
+  "project",
+  "entityType",
+  "ownerAddress",
+  "title",
+  "createdAt",
+  "parentInsightId",
+  "status",
+  "badge",
+] as const;
+
+function mapEntity(row: RawEntityRow): QueryResult["entities"][number] {
+  const attributes = row.$attributes ?? {};
   return {
-    key: entity.key,
-    payload: entity.toJson(),
-    attributes: entity.attributes.map((attr) => ({
-      key: attr.key,
-      value: attr.value,
-    })),
-    owner: entity.owner,
-    creator: entity.creator,
+    key: row.$key,
+    payload: decodeJsonPayload(attributes.payload),
+    attributes: OUTPUT_ATTRIBUTE_KEYS.flatMap((key) => {
+      const value = attributes[key];
+      return value ? [{ key, value: arkivValueToPrimitive(value) }] : [];
+    }),
+    owner: row.$owner,
+    creator: row.$creator,
   };
 }
 
-function applyFilters(
-  queryBuilder: ReturnType<typeof publicClient.buildQuery>,
+function baseExpressions(
+  schemaName: string,
   entityType: string,
   filters: QueryFilters
-) {
-  queryBuilder.where(eq("project", PROJECT_ATTRIBUTE));
-  queryBuilder.where(eq("entityType", entityType));
+): Expression[] {
+  const expressions: Expression[] = [
+    eq(SCHEMA_ATTRIBUTE, str(schemaName)),
+    eq("project", PROJECT_ATTRIBUTE),
+    eq("entityType", entityType),
+  ];
 
   if (filters.ownerAddress) {
-    queryBuilder.where(eq("ownerAddress", filters.ownerAddress.toLowerCase()));
+    expressions.push(eq("$owner", addr(filters.ownerAddress.toLowerCase())));
   }
-  if (filters.createdAfter !== undefined) {
-    queryBuilder.where(gt("createdAt", filters.createdAfter));
+  if (filters.createdAfter !== undefined && Number.isFinite(filters.createdAfter)) {
+    expressions.push(gt("createdAt", u64(filters.createdAfter)));
   }
-  if (filters.createdBefore !== undefined) {
-    queryBuilder.where(lt("createdAt", filters.createdBefore));
+  if (filters.createdBefore !== undefined && Number.isFinite(filters.createdBefore)) {
+    expressions.push(lt("createdAt", u64(filters.createdBefore)));
   }
 
-  queryBuilder.withPayload(true);
-  queryBuilder.withAttributes(true);
-  queryBuilder.withMetadata(true);
-  queryBuilder.limit(filters.limit ?? 50);
+  return expressions;
+}
+
+function pageLimit(input: number | undefined): number {
+  if (input === undefined || !Number.isFinite(input)) return 50;
+  return Math.min(Math.max(Math.floor(input), 1), 100);
+}
+
+async function fetchInsightPage(filters: QueryFilters, offset: number): Promise<QueryResult> {
+  const limit = pageLimit(filters.limit);
+  const result = await getPublicClient().query(and(baseExpressions(
+    VOICE_INSIGHT_SCHEMA_NAME,
+    "VoiceInsight",
+    filters
+  )), {
+    select: { $key: true, $owner: true, $creator: true, $attributes: true } as const,
+    orderBy: desc("createdAt", "u64"),
+    limit,
+    offset,
+    count: true,
+  });
+
+  const rawEntities = result.entities.map((row) => mapEntity(row as RawEntityRow));
+  let entities = rawEntities;
+
+  if (filters.searchTerm) {
+    const term = filters.searchTerm.toLowerCase();
+    entities = rawEntities.filter((entity) => {
+      const titleAttr = entity.attributes.find((attr) => attr.key === "title");
+      const title = String(titleAttr?.value ?? "").toLowerCase();
+      return title.includes(term);
+    });
+  }
+
+  const total = result.count === undefined ? undefined : Number(result.count);
+  const covered = offset + rawEntities.length;
+  const hasNextPage = total === undefined ? rawEntities.length === limit : covered < total;
+
+  return {
+    entities,
+    hasNextPage,
+    nextPage: hasNextPage
+      ? async () => {
+          const next = await fetchInsightPage(filters, offset + limit);
+          return { entities: next.entities, hasNextPage: next.hasNextPage };
+        }
+      : undefined,
+  };
+}
+
+async function fetchCertificatePage(
+  filters: QueryFilters & { parentInsightId?: string },
+  offset: number
+): Promise<QueryResult> {
+  const limit = pageLimit(filters.limit);
+  const expressions = baseExpressions(
+    HUMANITY_CERTIFICATE_SCHEMA_NAME,
+    "HumanityCertificate",
+    filters
+  );
+  if (filters.parentInsightId) {
+    expressions.push(eq("parentInsightId", arkivKey(filters.parentInsightId as `0x${string}`)));
+  }
+
+  const result = await getPublicClient().query(and(expressions), {
+    select: { $key: true, $owner: true, $creator: true, $attributes: true } as const,
+    orderBy: desc("createdAt", "u64"),
+    limit,
+    offset,
+    count: true,
+  });
+
+  const rawEntities = result.entities.map((row) => mapEntity(row as RawEntityRow));
+  let entities = rawEntities;
+
+  if (filters.searchTerm) {
+    const term = filters.searchTerm.toLowerCase();
+    entities = rawEntities.filter((entity) => {
+      const badgeAttr = entity.attributes.find((attr) => attr.key === "badge");
+      const badge = String(badgeAttr?.value ?? "").toLowerCase();
+      return badge.includes(term);
+    });
+  }
+
+  const total = result.count === undefined ? undefined : Number(result.count);
+  const covered = offset + rawEntities.length;
+  const hasNextPage = total === undefined ? rawEntities.length === limit : covered < total;
+
+  return {
+    entities,
+    hasNextPage,
+    nextPage: hasNextPage
+      ? async () => {
+          const next = await fetchCertificatePage(filters, offset + limit);
+          return { entities: next.entities, hasNextPage: next.hasNextPage };
+        }
+      : undefined,
+  };
 }
 
 export async function queryVoiceInsights(
@@ -144,46 +271,13 @@ export async function queryVoiceInsights(
 ): Promise<QueryResult> {
   const cacheKey = "queryVoiceInsights";
 
-  // Check cache first
   const cached = queryCache.get(cacheKey, filters);
   if (cached) {
     return cached;
   }
 
-  const query = publicClient.buildQuery();
-  applyFilters(query, "VoiceInsight", filters);
-
-  const result = await query.fetch();
-
-  let entities = result.entities.map(mapEntity);
-
-  // Client-side search fallback for title filtering
-  if (filters.searchTerm) {
-    const term = filters.searchTerm.toLowerCase();
-    entities = entities.filter((e) => {
-      const titleAttr = e.attributes.find((a) => a.key === "title");
-      const title = String(titleAttr?.value ?? "").toLowerCase();
-      return title.includes(term);
-    });
-  }
-
-  const output: QueryResult = {
-    entities,
-    hasNextPage: result.hasNextPage(),
-    nextPage: result.hasNextPage()
-      ? async () => {
-          await result.next();
-          return {
-            entities: result.entities.map(mapEntity),
-            hasNextPage: result.hasNextPage(),
-          };
-        }
-      : undefined,
-  };
-
-  // Cache the result
+  const output = await fetchInsightPage(filters, 0);
   queryCache.set(cacheKey, filters, output);
-
   return output;
 }
 
@@ -192,48 +286,12 @@ export async function queryHumanityCertificates(
 ): Promise<QueryResult> {
   const cacheKey = "queryHumanityCertificates";
 
-  // Check cache first
   const cached = queryCache.get(cacheKey, filters);
   if (cached) {
     return cached;
   }
 
-  const query = publicClient.buildQuery();
-  applyFilters(query, "HumanityCertificate", filters);
-
-  if (filters.parentInsightId) {
-    query.where(eq("parentInsightId", filters.parentInsightId));
-  }
-
-  const result = await query.fetch();
-
-  let entities = result.entities.map(mapEntity);
-
-  if (filters.searchTerm) {
-    const term = filters.searchTerm.toLowerCase();
-    entities = entities.filter((e) => {
-      const badgeAttr = e.attributes.find((a) => a.key === "badge");
-      const badge = String(badgeAttr?.value ?? "").toLowerCase();
-      return badge.includes(term);
-    });
-  }
-
-  const output: QueryResult = {
-    entities,
-    hasNextPage: result.hasNextPage(),
-    nextPage: result.hasNextPage()
-      ? async () => {
-          await result.next();
-          return {
-            entities: result.entities.map(mapEntity),
-            hasNextPage: result.hasNextPage(),
-          };
-        }
-      : undefined,
-  };
-
-  // Cache the result
+  const output = await fetchCertificatePage(filters, 0);
   queryCache.set(cacheKey, filters, output);
-
   return output;
 }

@@ -388,7 +388,7 @@ export const ROUTES: readonly RouteDefinition[] = [
     path: '/api/arkiv/save-insight',
     status: 'live',
     group: 'arkiv',
-    summary: 'Save a VoiceInsight entity to Arkiv Braga',
+    summary: 'Save a VoiceInsight entity to Arkiv Rabdi',
     auth: 'required',
   },
   {
@@ -396,7 +396,7 @@ export const ROUTES: readonly RouteDefinition[] = [
     path: '/api/arkiv/save-certificate',
     status: 'live',
     group: 'arkiv',
-    summary: 'Save a HumanityCertificate entity to Arkiv Braga',
+    summary: 'Save a HumanityCertificate entity to Arkiv Rabdi',
     auth: 'required',
   },
   {
@@ -404,7 +404,7 @@ export const ROUTES: readonly RouteDefinition[] = [
     path: '/api/arkiv/save-batch',
     status: 'live',
     group: 'arkiv',
-    summary: 'Atomically create insight + certificate with ownership transfer',
+    summary: 'Create insight + certificate, link them, and transfer ownership',
     auth: 'required',
   },
   {

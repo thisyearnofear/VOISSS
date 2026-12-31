@@ -151,7 +151,7 @@ Older hackathon documents remain in `docs/` for history, but the README surfaces
 - ElevenLabs generation backend
 - IPFS/Pinata for durable contributor/generation audio artifacts; contributor clone reference audio is evidence-hashed rather than publicly pinned
 - D1/Postgres for license receipt retrieval, with explicit ephemeral fallback in development
-- Arkiv Braga testnet for experimental insight/human-likeness assessment evidence
+- Arkiv Rabdi testnet for experimental insight/human-likeness assessment evidence
 
 ## License
 
