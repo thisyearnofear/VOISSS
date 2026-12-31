@@ -1,6 +1,8 @@
-import { 
-  getInferenceService, 
+import {
+  getInferenceService,
   getStudioAnalysisService,
+} from "@voisss/shared/services/server-initialization";
+import type {
   InferenceResponse,
   StudioAnalysisResult,
   PipelineAnalysisResult,
@@ -9,8 +11,8 @@ import {
   MarketTrendResult,
   MarketTrendItem,
   StudioInsights,
-  HumanityCertificate
-} from "@voisss/shared/server";
+  HumanityCertificate,
+} from "@voisss/shared/services/ai";
 
 export type {
   StudioInsights,
