@@ -1,25 +1,16 @@
-import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
-import { getServerEngagementService } from "@/lib/engagement-server";
-
-const TrackSchema = z.object({
-  code: z.string().min(1).max(64),
-  visitorId: z.string().optional(),
-});
-
-export async function POST(req: NextRequest) {
-  try {
-    const body = await req.json();
-    const { code } = TrackSchema.parse(body);
-    const service = getServerEngagementService();
-    await service.trackReferralClick(code);
-    return NextResponse.json({ success: true });
-  } catch (error) {
-    if (error instanceof z.ZodError) {
-      return NextResponse.json({ success: false, error: error.issues[0].message }, { status: 400 });
-    }
-    return NextResponse.json({ success: false, error: "Failed to track referral" }, { status: 500 });
-  }
-}
+import { NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
+
+function gone() {
+  return NextResponse.json(
+    {
+      error: "Gone",
+      code: "REFERRALS_RETIRED",
+      message: 'Referral click tracking is retired. The focused product does not operate a durable referral rewards ledger.',
+    },
+    { status: 410, headers: { "Cache-Control": "no-store" } }
+  );
+}
+
+export async function POST() { return gone(); }

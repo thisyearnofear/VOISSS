@@ -1,5 +1,7 @@
 import { NextRequest } from "next/server";
 import { createHumanityCertificateEntity, arkivIdempotencyCache, getArkivExplorerUrl, getArkivTxExplorerUrl } from "@/lib/arkiv-service";
+import { requireAuth } from "@/lib/auth";
+import { getIdentifier, getRateLimitHeaders, rateLimiters } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,10 +21,35 @@ export async function POST(req: NextRequest): Promise<Response> {
       );
     }
 
+    let user;
+    try {
+      user = requireAuth(req);
+    } catch {
+      return Response.json(
+        { success: false, error: "Please sign in before archiving analysis evidence" },
+        { status: 401 }
+      );
+    }
+
+    if (user.address.toLowerCase() !== String(ownerAddress).toLowerCase()) {
+      return Response.json(
+        { success: false, error: "Authenticated wallet does not match ownerAddress" },
+        { status: 403 }
+      );
+    }
+
+    const rateLimitResult = await rateLimiters.standard.check(`${user.address.toLowerCase()}:${getIdentifier(req)}`);
+    if (!rateLimitResult.success) {
+      return Response.json(
+        { success: false, error: "Rate limit exceeded" },
+        { status: 429, headers: getRateLimitHeaders(rateLimitResult) }
+      );
+    }
+
     // Idempotency check
     const idempotencyKey = req.headers.get('Idempotency-Key');
     if (idempotencyKey) {
-      const cached = arkivIdempotencyCache.get(idempotencyKey);
+      const cached = arkivIdempotencyCache.get(`${user.address.toLowerCase()}:${idempotencyKey}`);
       if (cached) {
         return Response.json({ success: true, cached: true, ...cached.result });
       }
@@ -43,7 +70,7 @@ export async function POST(req: NextRequest): Promise<Response> {
     };
 
     if (idempotencyKey) {
-      arkivIdempotencyCache.set(idempotencyKey, responseBody);
+      arkivIdempotencyCache.set(`${user.address.toLowerCase()}:${idempotencyKey}`, responseBody);
     }
 
     return Response.json(responseBody);

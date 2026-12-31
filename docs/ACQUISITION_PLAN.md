@@ -1,5 +1,7 @@
 # VOISSS — Customer Acquisition Plan
 
+> **Current status:** archived/reference-only — Historical hackathon acquisition plan. Auto-bidding, per-use contributor royalties, prepaid credit sales, and agent-registration claims do not describe the current focused product; use MARKET_POSITIONING.md and AGENT_API.md for current strategy and behavior.
+
 **Goal:** Get first paying customer(s) before hackathon submission deadline.
 
 ---
@@ -12,9 +14,9 @@ Each channel targets a specific persona with a tailored message. Execute in this
 
 ## Channel 1: Hacker News "Show HN"
 
-**Best for:** High-quality developer traffic, early revenue potential  
-**Time to execute:** 1 hour to write, result within 24 hours  
-**Cost:** Free  
+**Best for:** High-quality developer traffic, early revenue potential
+**Time to execute:** 1 hour to write, result within 24 hours
+**Cost:** Free
 **Conversion path:** Show HN → /demo → buy credits
 
 ### Post Draft
@@ -49,9 +51,9 @@ Each channel targets a specific persona with a tailored message. Execute in this
 
 ## Channel 2: Direct Outreach (Reddit & Twitter/X)
 
-**Best for:** Targeted conversations with warm prospects  
-**Time to execute:** 2 hours of direct messaging  
-**Cost:** Free  
+**Best for:** Targeted conversations with warm prospects
+**Time to execute:** 2 hours of direct messaging
+**Cost:** Free
 **Conversion path:** DM → /demo → buy credits
 
 ### Reddit Communities
@@ -81,9 +83,9 @@ Hey! Saw you're working on [voice/AI agent stuff]. I built VOISSS — a voice ma
 
 ## Channel 3: Product Hunt Launch
 
-**Best for:** Credibility, backlinks, long-tail traffic  
-**Time to execute:** 3 hours of prep, then scheduled  
-**Potential cost:** $0 (free launch)  
+**Best for:** Credibility, backlinks, long-tail traffic
+**Time to execute:** 3 hours of prep, then scheduled
+**Potential cost:** $0 (free launch)
 **Conversion path:** Product Hunt → /demo → buy credits
 
 ### Pre-Launch Checklist

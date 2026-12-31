@@ -3,7 +3,7 @@
 ## Quick Reference
 
 ```bash
-# Development
+# Development — Node.js 22.18+ required (cloudflare.config.ts loader)
 pnpm dev:vinext       # vinext/Vite dev on http://localhost:3001 (matches prod runtime)
 pnpm dev              # Legacy Next.js dev on http://localhost:4445
 
@@ -17,7 +17,6 @@ pnpm deploy:vinext    # Builds + deploys to https://voisss-web.snapflip.workers.
 
 # Smart Contracts
 pnpm deploy:base-sepolia   # Deploy to Base Sepolia
-pnpm test:gasless          # Test gasless flow
 ```
 
 ## Deployment (production)
@@ -40,6 +39,16 @@ on snel-bot (backup: `voisss.bak-20261014-precf`).
   `scripts/migrations/003_leads_d1.sql`). Outside Workers, the routes fall
   back to Postgres via `DATABASE_URL`
   (`scripts/migrations/002_contact_newsletter.sql`).
+- License receipt storage (`/api/licenses/receipts`, plus receipts emitted by
+  `/api/agents/vocalize`): reuses the same `env.DB` D1 binding when present,
+  otherwise Postgres via `DATABASE_URL`; schema/reference migration:
+  `scripts/migrations/004_license_receipts.sql` (`cd apps/web && pnpm exec
+  wrangler d1 execute voisss-leads --remote
+  --file=../../scripts/migrations/004_license_receipts.sql`). The schema stores
+  the x402 `payment_nonce` so a payer can recover a settled receipt after a lost
+  response. The store also creates its table/columns lazily for local/dev
+  resilience. If neither backing store exists, receipts are process-memory-only
+  and the artifact says `storage.status: "ephemeral"`.
 - `NEXT_PUBLIC_*` values are inlined at build time — set them in
   `.env.local` or the build env before deploying; runtime secrets won't
   change bundled output.
@@ -57,15 +66,14 @@ apps/web/
 ├── src/
 │   ├── app/              # App Router (Next.js 15, deployed via vinext/Vite)
 │   │   ├── api/          # API routes
-│   │   │   ├── agents/   # External agent integration (OpenClaw, etc.)
+│   │   │   ├── agents/   # External agent integration
 │   │   │   ├── arkiv/    # Arkiv Braga Testnet data layer
 │   │   │   ├── elevenlabs/
-│   │   │   ├── missions/
+│   │   │   ├── missions/  # retired compatibility endpoints (410)
 │   │   │   └── tools/    # Webhook tools for ElevenLabs agent
 │   │   └── (pages)/      # UI pages
 │   ├── components/       # React components
-│   │   └── RecordingStudio/
-│   │       └── ArkivMemoryExplorer.tsx  # Historical insight archive UI
+│   │   └── RecordingStudio/   # contributor recording/listing flow
 │   ├── hooks/            # React hooks
 │   ├── lib/              # Utilities (rate-limit, studio-db, etc.)
 │   │   ├── arkiv-service.ts   # Wallet client for Arkiv writes
@@ -78,26 +86,15 @@ apps/web/
     └── .well-known/      # Agent discovery (ai-plugin.json)
 ```
 
-### Agent Protocol Integrations
+### Agent protocol posture
 
-VOISSS supports multiple discovery and commerce protocols for autonomous agents:
-
-| Protocol | Purpose | Documentation |
-|----------|---------|---------------|
-| **ACP (Virtuals)** | Global discovery, hiring, USDC escrow, and **autonomous job bidding** | [ACP Specification](../../docs/ACP_SPECIFICATION.md) |
-| **OpenClaw** | Agent-to-agent task delegation | [AGENT_API.md](../../docs/AGENT_API.md) |
-| **OWS** | Multi-chain payment interoperability | [AGENT_API.md](../../docs/AGENT_API.md) |
-
-### Proactive Agent Capabilities
-
-VOISSS includes an **autonomous job discovery system** that:
-- Listens to ACP marketplace events in real-time
-- Matches voice/audio/narration opportunities using keyword scoring
-- Auto-bids on qualified jobs (configurable: manual or automatic)
-- Executes vocalize API when hired
-- Delivers results and collects USDC payments
-
-**Control:** `POST /api/acp/listener` (requires `ADMIN_API_KEY`; action: `start` | `stop`; `GET` returns a status snapshot from `AcpListenerService.getStatus()`)
+VOISSS exposes machine discovery (`/llms.txt`, `/.well-known/agent.json`,
+`/.well-known/money-transport-parameters`, and `/api/agents/openapi.json`) plus
+the focused agent API. ACP autonomous job bidding, Butler memory,
+market-intelligence scraping, missions, referrals, engagement rewards, and
+token-gated pricing are retired web surfaces and now return explicit 410
+responses. Standard generation is payer-signed exact x402 USDC on Base. OWS
+compatibility and Dynamic server-custody wallet signing are retired.
 
 ### External Agent API
 
@@ -107,22 +104,35 @@ The app exposes APIs for AI agents (OpenClaw, etc.) to interact programmatically
 |----------|--------|---------|
 | `/.well-known/ai-plugin.json` | GET | Agent discovery manifest |
 | `/api/agents/openapi.json` | GET | OpenAPI 3.0 specification |
-| `/api/agents/vocalize` | POST/GET | Generate AI voice from text |
-| `/api/agents/themes` | GET | List available themes/missions |
-| `/api/agents/themes/[id]` | GET | Get theme details |
-| `/api/agents/submit` | POST | Submit recording to theme |
-| `/api/agents/register` | POST/GET | Register agent for API access |
-| `/api/acp/listener` | POST/GET | Control autonomous job listener (admin only) |
-| `/api/tools/platform-stats` | GET | Platform statistics |
-| `/api/arkiv/save-insight` | POST | Save VoiceInsight to Arkiv Braga |
-| `/api/arkiv/save-certificate` | POST | Save HumanityCertificate to Arkiv |
-| `/api/arkiv/save-batch` | POST | Batch create insight + certificate + ownership transfer |
-| `/api/arkiv/query` | GET | Query Arkiv entities by owner/type/filters |
+| `/api/agents/vocalize` | POST/GET | Generate AI voice from text; paid responses include license manifest/receipt evidence |
+| `/api/agents/vocalize/quote` | POST | Quote metered generation before payment |
+| `/api/marketplace/voices` | GET | Discover provider catalog voices and contributor license listings |
+| `/api/licenses/manifest` | GET | Machine-readable voice license manifest |
+| `/api/licenses/receipts` | GET | Retrieve/list generation license receipts |
+| `/api/marketplace/license/prepare` | POST | Prepare exact wallet transactions for contributor license purchase |
+| `/api/marketplace/license` | GET | Verify one licensee/voice license from VoiceLicenseMarket |
+
+Retired compatibility endpoints include `/api/agents/themes`, `/api/agents/submit`,
+`/api/missions*`, `/api/engagement`, `/api/referral/*`, token-balance/burn checks,
+market-intelligence/conversational-market scraping, the conversational voice assistant and ElevenLabs tools, public prepaid-credit endpoints, Butler memory, ACP listener control,
+x402 license activation, fiat license checkout, Stripe credit packs, marketplace trends,
+and ElevenLabs account import. They should return explicit 410-style migration errors
+rather than being treated as active product surfaces. The typed registry in
+`packages/shared/src/api/routes.ts` is the source of truth; run `pnpm check:routes`
+after changing API files.
 
 ### Payment Methods
-1. **Prepaid credits** - Agents deposit USDC
-2. **Token-gated tiers** - $VOISSS holders (Basic/Pro/Premium)
-3. **x402 micropayments** - Per-request USDC via x402 protocol
+1. **x402 micropayments** — standard metered generation payment on Base (USDC), using the public per-character rate with no token-tier or hidden-address discounts.
+2. **Direct wallet license purchase** — contributor licenses execute `VoiceLicenseMarket` on Base; license purchase payments split 70/30 at purchase time only.
+3. **Retired compatibility rails** — OWS multi-chain payment compatibility and Dynamic server-custody signing are retired and must not be reintroduced as normal generation payment paths.
+
+`X402_PAY_TO_ADDRESS` should be a dedicated treasury recipient. Do not treat plain USDC transfers to the AgentRegistry contract as prepaid credit deposits; those funds are unallocated from the contract's accounting perspective.
+
+Process-memory prepaid credits are an explicit development escape hatch only. They are not durable customer balances and must not be enabled or marketed in production.
+
+Paid vocalize verifies x402 before provider generation and settles only after generation plus durable IPFS storage succeed. Process-local temporary-audio fallback is retired: if durable storage fails, the route returns 503 before settlement rather than charging for an ephemeral URL. `Idempotency-Key` replay and the concurrent authorization lock are best-effort process memory only; `paymentNonce` receipt lookup is the recovery path. Concurrent duplicate prevention is not globally atomic across serverless isolates until a durable attempt ledger exists.
+
+Auth nonces are server-sealed (HMAC), domain/chain-bound, and expire after five minutes, but they are not a durable single-use ledger: a captured signature+nonce pair can be replayed within the expiry window. That is consistent with the session model (the issued session is itself a one-hour bearer token); a durable single-use nonce store is future hardening, not a current claim.
 
 ## Code Conventions
 
@@ -133,17 +143,15 @@ The app exposes APIs for AI agents (OpenClaw, etc.) to interact programmatically
 - Handle Zod errors with descriptive messages
 
 ### Types
-- All shared types in `packages/shared/src/types.ts`
-- Agent types: `AgentTheme`, `AgentSubmissionRequest`, etc.
-- Mission types in `packages/shared/src/types/socialfi.ts`
+- Shared request/payment types live in `packages/shared/src/types.ts`.
+- License manifest/receipt types and canonical hashing live in `packages/shared/src/types/license.ts`.
+- Retired mission/social-fi modules have been removed from `packages/shared`; do not reintroduce them as core product dependencies.
 
 ### Imports
 ```typescript
-// Server-side mission service
-import { getMissionService } from "@voisss/shared/server";
-
-// Shared types
-import { AgentTheme, Mission } from "@voisss/shared";
+// Shared license helpers/types
+import { buildVoiceLicenseManifest } from "@/lib/voice-license";
+import type { VoiceLicenseManifest } from "@voisss/shared";
 
 // Rate limiting
 import { rateLimiters, getIdentifier } from "@/lib/rate-limit";
@@ -151,49 +159,70 @@ import { rateLimiters, getIdentifier } from "@/lib/rate-limit";
 
 ## Environment Variables
 
+Use `apps/web/env.example` as the canonical template. Important values:
+
 ```bash
-# Required
-ELEVENLABS_API_KEY=           # ElevenLabs TTS
-NEXT_PUBLIC_BASE_CHAIN_ID=84532
-SPENDER_PRIVATE_KEY=          # For gasless transactions
-
-# IPFS
-PINATA_API_KEY=
-PINATA_API_SECRET=
-
-# CDP Facilitator (x402 payment verification)
+# Core generation
+ELEVENLABS_API_KEY=
+X402_PAY_TO_ADDRESS=          # dedicated treasury recipient for exact x402 payment
 CDP_API_KEY_ID=               # Coinbase Developer Platform API key ID
 CDP_API_KEY_SECRET=           # Coinbase Developer Platform API key secret
 
-# Arkiv Braga Testnet
-ARKIV_PRIVATE_KEY=            # Private key for Arkiv entity writes (Braga Testnet)
+# Required in production auth
+AUTH_JWT_SECRET=
+AUTH_NONCE_SECRET=
+# Optional first-party fallback when the upstream Host header differs from
+# the browser origin; see env.example. Auth messages are bound to the Host
+# header domain plus this value, and must specify Chain ID 8453.
+AUTH_CANONICAL_DOMAIN=voisss.famile.xyz
+
+# Contributor recording saves / IPFS persistence
+PINATA_API_KEY=               # server-only; never NEXT_PUBLIC
+PINATA_API_SECRET=            # server-only; never NEXT_PUBLIC
+
+# Chain/contracts
+NEXT_PUBLIC_BASE_CHAIN_ID=8453
+NEXT_PUBLIC_BASE_RPC_URL=https://mainnet.base.org
+NEXT_PUBLIC_VOICE_RECORDS_CONTRACT=0x32bd629fBD5096b37f1cAee011A7E481A09Ac54D
+NEXT_PUBLIC_VOICE_LICENSE_MARKET_ADDRESS=
 
 # Optional
-X402_PAY_TO_ADDRESS=          # x402 payment receiver
-ELEVENLABS_TOOL_SECRET_KEY=   # Webhook auth
+ARKIV_PRIVATE_KEY=            # Arkiv evidence experiments, server-only
+ADMIN_API_KEY=
+VOISSS_ENABLE_DEV_CREDITS=false # local-only process-memory credits escape hatch
 ```
+
+Never read secrets through `NEXT_PUBLIC_*` fallbacks. Anything with that prefix is bundled into client JavaScript.
 
 ## Key Integrations
 
 - **ElevenLabs**: Voice generation and transformation
-- **Base**: Gasless transactions via Sub Accounts
+- **Base**: Wallet-signed contributor provenance and license transactions
 - **IPFS/Pinata**: Decentralized audio storage
 - **x402**: Micropayments on Base (USDC) via Coinbase CDP Facilitator
-- **Arkiv Braga Testnet**: Decentralized data layer for voice insights and humanity certificates (chain ID 60138453102)
+- **Arkiv Braga Testnet**: Decentralized data layer for voice insights and human-likeness assessment evidence (chain ID 60138453102)
 
 ## Testing Agent Endpoints
 
 ```bash
-# Get themes
-curl https://voisss.famile.xyz/api/agents/themes
+# Browse voice inventory
+curl https://voisss.famile.xyz/api/marketplace/voices
 
-# Generate voice (requires payment)
+# Inspect one license manifest
+curl "https://voisss.famile.xyz/api/licenses/manifest?voiceId=21m00Tcm4TlvDq8ikWAM"
+
+# Quote metered generation
+curl -X POST https://voisss.famile.xyz/api/agents/vocalize/quote \
+  -H "Content-Type: application/json" \
+  -d '{"text":"Hello","voiceId":"21m00Tcm4TlvDq8ikWAM"}'
+
+# Free preview: returns audio/mpeg, not JSON; do not send agentAddress
 curl -X POST https://voisss.famile.xyz/api/agents/vocalize \
   -H "Content-Type: application/json" \
-  -d '{"text":"Hello","voiceId":"21m00Tcm4TlvDq8ikWAM","agentAddress":"0x..."}'
+  --output preview.mp3 \
+  -d '{"text":"Hello","voiceId":"21m00Tcm4TlvDq8ikWAM","preview":true}'
 
-# Check agent info
-curl "https://voisss.famile.xyz/api/agents/vocalize?agentAddress=0x..."
+# Paid generation requires x402 payment. Use the x402-fetch example on /developers.
 ```
 
 ## Local build prerequisites and Listening Room checks
@@ -211,7 +240,7 @@ pnpm --filter @voisss/web build
 From `apps/web`, run the focused Listening Room tests:
 
 ```bash
-pnpm exec vitest run test/listening-room.test.ts test/listening-player.test.ts test/listening-preview.test.ts test/voice-detail.test.ts test/preview-request.test.ts
+pnpm exec vitest run test/license-manifest.test.ts test/recording-metadata.test.ts test/x402-authorization-lock.test.ts test/listening-room.test.ts test/listening-player.test.ts test/listening-preview.test.ts test/voice-detail.test.ts test/preview-request.test.ts
 ```
 
 ## UI conventions (Listening Room system)
@@ -248,8 +277,8 @@ tokens as `lr-*` utilities (`bg-lr-paper`, `text-lr-muted`, `border-lr-line`,
   (`isListeningRoute`) — add new LR pages there so they get the shell chrome,
   shared player bar, and cross-page playback continuity. Current surfaces:
   `/`, `/marketplace`, `/marketplace/voices/[voiceId]`, `/generate` (dark),
-  `/sell` + `/sell/import` + `/sell/dashboard` (contributor flow), `/developers`,
-  `/benchmarks` (dark — keeps its own `bench` identity accents from tokens).
+  `/sell` + `/sell/dashboard` (contributor flow), `/developers`,
+  `/benchmarks` only as a retirement notice; do not treat it as a current product surface or reintroduce model-comparison links.
 - Free browser previews (3 per browser) go through `hooks/useVoicePreview` —
   the request lifecycle, allowance, and result track live there; surfaces
   supply the voice, a script field, and the CTA. Adopted by `/generate`, the

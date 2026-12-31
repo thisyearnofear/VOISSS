@@ -1,15 +1,43 @@
-"use client";
-
-import Link from 'next/link';
-import { MessageCircle } from 'lucide-react';
+import Link from "next/link";
+import { MessageCircle } from "lucide-react";
 
 const QA = [
-  { icon: "\u{1F3AD}", title: "Transform your voice", body: "Record in the Studio, open Advanced Tools \u2192 Voice Transform, pick a style and render a new version. Every version lands in the ledger beside the original.", cta: "Open Studio", href: "/sell" },
-  { icon: "\u{1F30D}", title: "Dub into 8+ languages", body: "Record, open Advanced Tools \u2192 Global Dubbing, pick a target language. Emotion and tone carry over; the dubbed version joins the ledger.", cta: "Open Studio", href: "/sell" },
-  { icon: "\u26D3\uFE0F", title: "Secured on Base", body: "Saved recordings anchor to Base with an IPFS payload \u2014 provenance you can verify on Basescan from the wallet menu.", cta: "Contributor flow", href: "/sell" },
-  { icon: "\u2728", title: "AI insights", body: "Advanced Tools \u2192 Gemini Insights scores pacing, energy and clarity against your script and suggests concrete fixes.", cta: "Open Studio", href: "/sell" },
-  { icon: "\u{1F4DD}", title: "Transcript videos", body: "Advanced Tools \u2192 Transcript & Edit composes a captioned video from your recording, ready to share.", cta: "Transcript Composer", href: "/sell?mode=transcript" },
-  { icon: "\u{1F4B0}", title: "Free to start", body: "Recording is free. Three browser previews per voice, then per-character vocalize via the API \u2014 70% of every license goes to the contributor.", cta: "API pricing", href: "/developers" },
+  {
+    title: "Find a voice",
+    body: "Open Discover, describe the sound in plain English, listen to ranked matches, and inspect the stated source before choosing one.",
+    cta: "Open Discover",
+    href: "/marketplace",
+  },
+  {
+    title: "Preview before paying",
+    body: "Browser previews are free, capped at three per browser and 500 characters. Previews are ephemeral audio streams; paid generation returns durable output and license evidence.",
+    cta: "Open Workspace",
+    href: "/generate",
+  },
+  {
+    title: "Understand the rights",
+    body: "Every voice has a machine-readable manifest. Provider catalog voices are labeled as provider terms; contributor listings are labeled as claimed unless explicit license terms are attached. Do not treat playback or generation access as a blanket commercial license.",
+    cta: "Inspect a manifest",
+    href: "/api/licenses/manifest?voiceId=21m00Tcm4TlvDq8ikWAM",
+  },
+  {
+    title: "Generate through the API",
+    body: "POST /api/agents/vocalize with text, voiceId, and agentAddress. Paid responses include audio plus a generation receipt binding the audio hash, payment evidence, model, and rights snapshot.",
+    cta: "Developer quickstart",
+    href: "/developers",
+  },
+  {
+    title: "License contributor inventory",
+    body: "Contributor listings can be purchased through VoiceLicenseMarket on Base. That license purchase splits 70% to the contributor and 30% to the protocol at purchase time. Per-use generation payment is separate and is not automatically a contributor royalty.",
+    cta: "Browse listings",
+    href: "/marketplace",
+  },
+  {
+    title: "Contribute a voice",
+    body: "Record original audio or audio you are authorized to license, prepare metadata in the Studio, and publish an on-chain listing. ElevenLabs import is paused until consent and sublicensing rights can be verified end-to-end.",
+    cta: "Contributor flow",
+    href: "/sell",
+  },
 ];
 
 export default function HelpPage() {
@@ -18,29 +46,28 @@ export default function HelpPage() {
       <div className="lr-wrap" style={{ paddingBottom: "var(--lr-space-2xl)" }}>
         <div className="text-center mb-8" style={{ paddingTop: "var(--lr-space-md)" }}>
           <h1 className="lr-h1" style={{ fontSize: "clamp(2rem, 4vw, 3rem)" }}>Help</h1>
-          <p className="lr-lede">Answers first, Studio second. Every question resolves to a concrete next step.</p>
+          <p className="lr-lede">The focused flow: discover, preview, inspect rights, generate, or contribute.</p>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 max-w-4xl mx-auto mb-10">
           {QA.map((item) => (
             <article key={item.title} className="lr-card">
-              <div className="flex items-center gap-3 mb-2">
-                <span aria-hidden>{item.icon}</span>
-                <h2 className="text-base font-semibold text-white" style={{ margin: 0 }}>{item.title}</h2>
-              </div>
+              <h2 className="text-base font-semibold text-white" style={{ margin: "0 0 0.5rem" }}>{item.title}</h2>
               <p className="text-sm text-gray-300" style={{ margin: "0 0 0.75rem" }}>{item.body}</p>
-              <Link href={item.href} className="inline-flex items-center gap-1.5 text-sm font-medium" style={{ color: "var(--lr-accent)" }}>{item.cta} <span aria-hidden>\u2192</span></Link>
+              <Link href={item.href} className="inline-flex items-center gap-1.5 text-sm font-medium" style={{ color: "var(--lr-accent)" }}>
+                {item.cta} <span aria-hidden>→</span>
+              </Link>
             </article>
           ))}
         </div>
         <div className="lr-card max-w-3xl mx-auto mb-10">
           <div className="flex items-center gap-2 mb-2 justify-center">
             <MessageCircle className="w-5 h-5" aria-hidden style={{ color: "var(--lr-accent)" }} />
-            <h2 className="text-xl font-bold text-white" style={{ margin: 0 }}>Try It Yourself</h2>
+            <h2 className="text-xl font-bold text-white" style={{ margin: 0 }}>Try the main loop</h2>
           </div>
-          <p className="text-gray-300 text-sm text-center mb-4">The fastest way to learn is by doing. Jump into the Studio and experiment!</p>
+          <p className="text-gray-300 text-sm text-center mb-4">Start with a real voice and a real script, then inspect the license evidence before integrating.</p>
           <div className="flex flex-col sm:flex-row gap-3 justify-center">
-            <Link href="/sell" className="lr-btn text-center">Open Studio</Link>
-            <Link href="/sell?mode=transcript" className="lr-btn lr-btn-ghost text-center">Transcript Composer</Link>
+            <Link href="/marketplace" className="lr-btn text-center">Discover voices</Link>
+            <Link href="/generate" className="lr-btn lr-btn-ghost text-center">Open Workspace</Link>
             <Link href="/developers" className="lr-btn lr-btn-ghost text-center">API docs</Link>
           </div>
         </div>

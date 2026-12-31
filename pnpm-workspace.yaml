@@ -1,4 +1,7 @@
 packages:
-  - 'apps/*'
+  # Focused product workspaces. Archived mobile/Flutter experiments remain in
+  # the repository for reference but are intentionally not part of install,
+  # build, lint, or test orchestration.
+  - 'apps/web'
   - 'packages/*'
   - 'services/*'

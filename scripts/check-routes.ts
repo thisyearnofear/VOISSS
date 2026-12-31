@@ -11,7 +11,9 @@
  *      HTTP method (GET, POST, etc.) must be represented in the registry.
  *   3. Every `planned` route in the registry must NOT have a file (else
  *      flip its status to `live`).
- *   4. Every `deprecated` route is informational and ignored.
+ *   4. Every `deprecated` route may remain as an explicit 410 compatibility
+ *      endpoint. Such files are expected; deprecated files without an
+ *      explicit retirement response are warned about.
  *
  * Exits with a non-zero code if any check fails. Wire into CI as a required
  * check on every PR.
@@ -182,15 +184,23 @@ function check(
     }
   }
 
-  // (4) Deprecated route with a file → informational only
+  // (4) Deprecated route with a file → expected when it is an explicit 410
+  // compatibility endpoint; warn only when the file does not look retired.
   for (const r of registry) {
     if (r.status !== 'deprecated') continue;
     const key = `${r.method} ${r.path}`;
-    if (discoveredByKey.has(key)) {
-      issues.push({
-        severity: 'warning',
-        message: `Deprecated route still has a file: ${key}\n   → If the file is dead, delete it. If kept for backward compat, ignore.`,
-      });
+    const discoveredRoute = discoveredByKey.get(key);
+    if (discoveredRoute) {
+      const source = readFileSync(discoveredRoute.file, 'utf-8').toLowerCase();
+      const explicitRetirement =
+        source.includes('410') || source.includes('retired') || source.includes('gone');
+      if (!explicitRetirement) {
+        issues.push({
+          severity: 'warning',
+          message: `Deprecated route still has a file without an explicit 410/retirement response: ${key}
+   → Return 410 with migration guidance, delete it, or restore it as live.`,
+        });
+      }
     }
   }
 

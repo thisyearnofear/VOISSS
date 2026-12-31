@@ -68,8 +68,9 @@ export const arkivIdempotencyCache = new ArkivIdempotencyCache();
 
 
 function getWalletClient() {
-  const privateKey =
-    process.env.ARKIV_PRIVATE_KEY || process.env.NEXT_PUBLIC_ARKIV_PRIVATE_KEY;
+  // Server-only signing key. Never accept a NEXT_PUBLIC fallback: anything
+  // with that prefix is bundled into client JavaScript.
+  const privateKey = process.env.ARKIV_PRIVATE_KEY;
   if (!privateKey) {
     throw new Error(
       "ARKIV_PRIVATE_KEY not configured. Add it to .env.local to enable Arkiv writes."

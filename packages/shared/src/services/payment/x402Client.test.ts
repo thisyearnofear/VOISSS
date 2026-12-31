@@ -53,17 +53,17 @@ describe('X402Client.createRequirements — address handling', () => {
 describe('X402Client.createRequirements — amount parsing', () => {
   const client = new X402Client();
 
-  it('parses "$1.50" as 1,500,000 USDC wei', () => {
+  it('parses "$1.50" as 1,500,000 atomic USDC units', () => {
     const req = client.createRequirements(RESOURCE, '$1.50', VALID_ADDR);
     expect(req.maxAmountRequired).toBe('1500000');
   });
 
-  it('parses "0.01" as 10,000 USDC wei', () => {
+  it('parses "0.01" as 10,000 atomic USDC units', () => {
     const req = client.createRequirements(RESOURCE, '0.01', VALID_ADDR);
     expect(req.maxAmountRequired).toBe('10000');
   });
 
-  it('treats a plain-numeric string as already-in-wei (no scaling)', () => {
+  it('treats a plain-numeric string as already in atomic USDC units (no scaling)', () => {
     const req = client.createRequirements(RESOURCE, '47000', VALID_ADDR);
     expect(req.maxAmountRequired).toBe('47000');
   });
@@ -73,13 +73,13 @@ describe('X402Client.createRequirements — amount parsing', () => {
     expect(req.maxAmountRequired).toBe('124');
   });
 
-  it('pads sub-cent fractions to 6 decimals (0.001 → 1000 wei)', () => {
+  it('pads sub-cent fractions to 6 decimals (0.001 → 1000 atomic USDC units)', () => {
     const req = client.createRequirements(RESOURCE, '0.001', VALID_ADDR);
     expect(req.maxAmountRequired).toBe('1000');
   });
 
-  it('truncates over-precise fractions at 6 decimals (0.00000019 → 0 wei)', () => {
-    // The slice(0,6) of "00000019" is "000000" → 0. So 0.00000019 becomes 0 wei.
+  it('truncates over-precise fractions at 6 decimals (0.00000019 → 0 atomic USDC units)', () => {
+    // The slice(0,6) of "00000019" is "000000" → 0. So 0.00000019 becomes 0 atomic USDC units.
     // This is a deliberate trade-off documented in the code; the test pins it.
     const req = client.createRequirements(RESOURCE, '0.00000019', VALID_ADDR);
     expect(req.maxAmountRequired).toBe('0');
@@ -171,6 +171,41 @@ describe('parsePaymentHeader', () => {
     expect(parsePaymentHeader(b64)).toEqual(payload);
   });
 
+  it('normalizes the standard x402 wire payload shape', () => {
+    const payload = {
+      signature: '0xabc',
+      from: VALID_ADDR,
+      to: '0x70997970C51812dc3A010C7d01b50e0d17dc79C8',
+      value: '47000',
+      validAfter: '0',
+      validBefore: '9999999999',
+      nonce: '0x' + 'a'.repeat(64),
+    };
+    const wire = {
+      x402Version: 1,
+      scheme: 'exact',
+      network: 'base',
+      payload: {
+        signature: payload.signature,
+        authorization: {
+          from: payload.from,
+          to: payload.to,
+          value: payload.value,
+          validAfter: payload.validAfter,
+          validBefore: payload.validBefore,
+          nonce: payload.nonce,
+        },
+      },
+    };
+    const b64 = Buffer.from(JSON.stringify(wire)).toString('base64');
+    expect(parsePaymentHeader(b64)).toEqual({
+      ...payload,
+      scheme: 'exact',
+      network: 'base',
+      x402Version: 1,
+    });
+  });
+
   it('returns null for an empty header', () => {
     expect(parsePaymentHeader(null)).toBeNull();
     expect(parsePaymentHeader('')).toBeNull();
@@ -192,6 +227,8 @@ describe('createPaymentRequiredResponse', () => {
     const body = JSON.parse(text);
     expect(body.error).toBe('Payment required');
     expect(body.requirements).toBeDefined();
+    expect(body.accepts).toHaveLength(1);
+    expect(body.accepts[0].payTo).toBe(getAddress(VALID_ADDR));
     expect(body.requirements.payTo).toBe(getAddress(VALID_ADDR));
   });
 });
@@ -282,7 +319,7 @@ describe('X402Client.verifyPayment — network failure paths', () => {
     expect(result.error).toMatch(/500/);
   });
 
-  it('returns success:true with a txHash when the facilitator accepts', async () => {
+  it('returns success:true without exposing a txHash when the facilitator verifies an authorization', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response(JSON.stringify({ success: true, txHash: '0xfeed' }), {
         status: 200,
@@ -291,6 +328,91 @@ describe('X402Client.verifyPayment — network failure paths', () => {
     );
     const result = await client.verifyPayment(payment, requirements);
     expect(result.success).toBe(true);
-    expect(result.txHash).toBe('0xfeed');
+    expect('txHash' in result).toBe(false);
+  });
+});
+
+describe('X402Client.settlePayment — settlement normalization', () => {
+  let client: X402Client;
+  let payment: import('./x402Client').X402PaymentPayload;
+  let requirements: import('./x402Client').X402PaymentRequirements;
+
+  beforeEach(() => {
+    client = new X402Client({
+      cdpApiKeyId: 'test-id',
+      cdpApiKeySecret: 'test-secret',
+    });
+    payment = {
+      signature: '0xabc',
+      from: VALID_ADDR,
+      to: '0x70997970C51812dc3A010C7d01b50e0d17dc79C8',
+      value: '47000',
+      validAfter: '0',
+      validBefore: '9999999999',
+      nonce: '0x' + 'a'.repeat(64),
+    };
+    requirements = client.createRequirements(RESOURCE, '47000', payment.to);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('normalizes the v2 transaction field as the settlement transaction hash', async () => {
+    const txHash = '0x' + 'c'.repeat(64);
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify({ success: true, transaction: txHash, payer: VALID_ADDR, network: 'base' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }) as unknown as Response
+    );
+
+    const result = await client.settlePayment(payment, requirements);
+    expect(result).toMatchObject({ success: true, txHash, payer: VALID_ADDR, network: 'base' });
+  });
+
+  it('normalizes the legacy txHash field as the settlement transaction hash', async () => {
+    const txHash = '0x' + 'd'.repeat(64);
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify({ success: true, txHash }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }) as unknown as Response
+    );
+
+    const result = await client.settlePayment(payment, requirements);
+    expect(result.success).toBe(true);
+    expect(result.txHash).toBe(txHash);
+  });
+
+  it('fails closed when the facilitator claims success but returns no transaction hash', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify({ success: true }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }) as unknown as Response
+    );
+
+    const result = await client.settlePayment(payment, requirements);
+    expect(result.success).toBe(false);
+    expect(result.txHash).toBeUndefined();
+    expect(result.error).toMatch(/no transaction hash/i);
+  });
+
+  it('returns success:false when the facilitator settlement endpoint returns 5xx', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response('boom', { status: 500 }) as unknown as Response
+    );
+    const result = await client.settlePayment(payment, requirements);
+    expect(result.success).toBe(false);
+    expect(result.txHash).toBeUndefined();
+    expect(result.error).toMatch(/500/);
+  });
+
+  it('returns success:false when the facilitator is unreachable', async () => {
+    vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new Error('ECONNREFUSED'));
+    const result = await client.settlePayment(payment, requirements);
+    expect(result.success).toBe(false);
+    expect(result.txHash).toBeUndefined();
   });
 });

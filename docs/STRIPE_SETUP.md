@@ -1,5 +1,8 @@
 # Stripe Setup Guide for VOISSS
 
+> **Current status:** archived/reference-only — Historical payment experiment. Stripe credit packs and fiat license checkout are retired; x402 exact USDC payment on Base is the standard path.
+
+
 **Goal:** Configure Stripe live keys so the fiat-to-credits purchase flow works in production.
 
 ---

@@ -2,38 +2,28 @@
   "exact": [
     {
       "network": "base",
-      "maxAmountRequired": "10000",
+      "maxAmountRequired": "5000",
       "resource": "https://voisss.famile.xyz/api/agents/vocalize",
-      "description": "Generate speech in a licensed VOISSS voice. Pay-per-character at 1 micro-USDC per character (USDC 6-decimal wei). Caps at 5000 chars per request.",
-      "icon": "🎤",
+      "description": "Metered VOISSS voice generation at 1 smallest-unit USDC (0.000001 USDC) per character. Cap: 5000 characters per request. Authorization is verified before generation and settled only after generation plus durable IPFS storage succeed. Paid responses include license manifest/receipt evidence.",
       "paymentProcessor": "manual-query",
       "maxTimeoutSeconds": 60,
       "payTo": "0xBE857DB4B4bD71a8bf8f50f950eecD7dDe68b85c",
-      "asset": "0x833589fCD6eDbbE78Ab499b07024c4C3832d6842",
+      "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
       "extra": {
         "currency": "USDC",
-        "pricePerChar": "1",
-        "priceUnit": "micro-USDC per character",
-        "maxChars": "5000",
-        "previewMode": "Set preview:true for a free, unpaid preview"
-      }
-    },
-    {
-      "network": "base",
-      "maxAmountRequired": "490000000",
-      "resource": "https://voisss.famile.xyz/api/marketplace/license",
-      "description": "License a VOISSS voice. Non-exclusive 49 USDC, exclusive 490 USDC. One payment; the license activates instantly.",
-      "icon": "📜",
-      "paymentProcessor": "manual-query",
-      "maxTimeoutSeconds": 120,
-      "payTo": "0xBE857DB4B4bD71a8bf8f50f950eecD7dDe68b85c",
-      "asset": "0x833589fCD6eDbbE78Ab499b07024c4C3832d6842",
-      "extra": {
-        "currency": "USDC",
-        "nonExclusiveUsd": "49",
-        "exclusiveUsd": "490",
-        "termMonths": "30"
+        "pricePerCharacterAtomicUsdc": "1",
+        "maxCharacters": "5000",
+        "previewMode": "Set preview:true for a free audio/mpeg preview; no payment header is required",
+        "wireFormat": "x402 v1; read accepts[0] from the live 402 response rather than caching requirements indefinitely",
+        "settlementSemantics": "verify before generation; settle after generation and durable storage; no charge path when storage/settlement fails before output exposure",
+        "receiptRecovery": "Retain the authorization nonce and query /api/licenses/receipts?paymentNonce=... if the response is lost after settlement"
       }
     }
-  ]
+  ],
+  "notes": {
+    "licensePurchases": "Contributor license purchases are not plain x402 transfers. POST /api/marketplace/license/prepare returns exact approve and VoiceLicenseMarket.purchaseLicense transactions; the executing wallet becomes the licensee.",
+    "retired": "POST /api/marketplace/license x402 activation, token-tier pricing endpoints, engagement/referral rewards, and Stripe/fiat credit checkout are retired.",
+    "treasuryRecipient": "The static payTo value is deployment configuration. Plain USDC transfers to AgentRegistry do not credit internal prepaid agent balances; they are unallocated funds recoverable by the contract owner. New deployments should prefer a dedicated x402 treasury recipient.",
+    "temporaryAudio": "Process-local temporary-audio fallback is retired. Paid generation returns 503 before settlement if durable IPFS storage fails."
+  }
 }

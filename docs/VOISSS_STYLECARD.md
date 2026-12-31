@@ -1,5 +1,8 @@
 # VOISSS Stylecard — “Licensed Signal”
 
+> **Current status:** archived/reference-only — Historical visual exploration. The current interface system is the Listening Room tokens/primitives documented in apps/web/AGENTS.md; economic copy here is outdated.
+
+
 *Goal → Format → Layout → Type → Color → Constraints. Specs beat vibes.*
 *Refs: MengTo/sylva (procedural hero, one loop, reduced-motion, sandboxed WebGL) + MengTo/Skills web-design (81 skills) + ui/design-first-ui-prompting.*
 

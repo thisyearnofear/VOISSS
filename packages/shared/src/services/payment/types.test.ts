@@ -10,19 +10,19 @@ import {
 describe('calculateServiceCost', () => {
   it('calculates cost for voice_generation per character', () => {
     const result = calculateServiceCost('voice_generation', 1000);
-    expect(result.baseCost).toBe(1000n); // 1000 * 1n = 1000 USDC wei = $0.001
+    expect(result.baseCost).toBe(1000n); // 1000 * 1n = 1000 atomic USDC units = $0.001
     expect(result.discountedCost).toBe(1000n);
     expect(result.discountPercent).toBe(0);
   });
 
   it('applies minimum cost for small quantities', () => {
     const result = calculateServiceCost('voice_generation', 1);
-    expect(result.baseCost).toBe(10n); // minCost = 10 USDC wei
+    expect(result.baseCost).toBe(10n); // minCost = 10 atomic USDC units
   });
 
   it('applies maximum cost for large quantities', () => {
     const result = calculateServiceCost('voice_generation', 1_000_000);
-    expect(result.baseCost).toBe(10000n); // maxCost = 10,000 USDC wei = $0.01
+    expect(result.baseCost).toBe(10000n); // maxCost = 10,000 atomic USDC units = $0.01
   });
 
   it('applies tier discount', () => {
@@ -37,15 +37,15 @@ describe('calculateServiceCost', () => {
     expect(result.discountedCost).toBe(500n);
   });
 
-  it('whitelisted address gets 100% discount', () => {
+  it('does not give hidden hardcoded addresses a free-use discount', () => {
     const result = calculateServiceCost(
       'voice_generation',
       1000,
       'none',
       '0xBE857DB4B4bD71a8bf8f50f950eecD7dDe68b85c',
     );
-    expect(result.discountPercent).toBe(100);
-    expect(result.discountedCost).toBe(0n);
+    expect(result.discountPercent).toBe(0);
+    expect(result.discountedCost).toBe(1000n);
   });
 
   it('video_export is a fixed cost', () => {

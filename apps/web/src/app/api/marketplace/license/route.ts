@@ -1,131 +1,160 @@
 import { NextRequest, NextResponse } from "next/server";
-import {
-  getX402Client,
-  parsePaymentHeader,
-  type X402PaymentPayload,
-} from "@voisss/shared";
-import { z } from "zod";
+import { createPublicClient, http, type Address } from "viem";
+import { base } from "viem/chains";
+import { VoiceLicenseMarketABI } from "@/contracts/VoiceLicenseMarketABI";
 
-const LicenseRequestSchema = z.object({
-  voiceId: z.string().min(1, "Voice ID is required"),
-  licenseeAddress: z.string().regex(/^0x[a-fA-F0-9]{40}$/, "Invalid Ethereum address"),
-  licenseType: z.enum(["exclusive", "non-exclusive"], { errorMap: () => ({ message: "licenseType must be 'exclusive' or 'non-exclusive'" }) }),
+export const dynamic = "force-dynamic";
+export const runtime = "nodejs";
+
+const marketAddress = process.env.NEXT_PUBLIC_VOICE_LICENSE_MARKET_ADDRESS as Address | undefined;
+const rpcUrl =
+  process.env.BASE_RPC_URL ||
+  process.env.NEXT_PUBLIC_BASE_RPC_URL ||
+  "https://mainnet.base.org";
+
+const client = createPublicClient({
+  chain: base,
+  transport: http(rpcUrl),
 });
+
+function normalizeContractVoiceId(voiceId: string | null): string | null {
+  if (!voiceId) return null;
+  const normalized = voiceId.replace(/^voice_/, "");
+  return /^\d+$/.test(normalized) ? normalized : null;
+}
+
+function retiredX402Response(req: NextRequest): NextResponse {
+  const replacement = `${req.nextUrl.origin}/api/marketplace/license/prepare`;
+  const response = NextResponse.json(
+    {
+      success: false,
+      error: "x402 license activation was retired",
+      replacement,
+      reason:
+        "A plain x402 transfer cannot invoke VoiceLicenseMarket.purchaseLicense or make the payer the licensee. License purchases now execute directly against the Base contract; use the replacement endpoint to prepare exact approval and purchase transactions.",
+    },
+    { status: 410 },
+  );
+  response.headers.set("Link", `<${replacement}>; rel="successor-version"`);
+  return response;
+}
 
 /**
  * POST /api/marketplace/license
  *
- * Purchase a voice license via x402 Protocol.
- * If no payment is provided, returns 402 Payment Required.
+ * Retired. The previous implementation treated an x402 transfer as license
+ * activation even though the transfer did not invoke VoiceLicenseMarket and
+ * did not create an independently verifiable license. Agents should prepare
+ * and execute the real contract transactions instead.
  */
 export async function POST(req: NextRequest): Promise<NextResponse> {
-  try {
-    const body = await req.json();
-    const validated = LicenseRequestSchema.parse(body);
-    const { voiceId, licenseeAddress, licenseType } = validated;
-
-    const paymentHeader = req.headers.get("x-402-payment");
-    const payment = parsePaymentHeader(paymentHeader) as X402PaymentPayload | null;
-
-    const baseFee = 49000000n;
-    const licenseFee =
-      licenseType === "exclusive" ? baseFee * 10n : baseFee;
-
-    if (!payment) {
-      const x402Client = getX402Client();
-      const requirements = x402Client.createRequirements(
-        `${req.nextUrl.origin}/api/marketplace/license`,
-        licenseFee,
-        process.env.X402_PAY_TO_ADDRESS || licenseeAddress,
-        `Voice license for ${voiceId} (${licenseType})`
-      );
-
-      const response = new NextResponse(
-        JSON.stringify({
-          success: false,
-          error: "Payment required",
-          requirements,
-        }),
-        { status: 402 }
-      );
-
-      response.headers.set("Content-Type", "application/json");
-      response.headers.set("x-payment-required", JSON.stringify(requirements));
-      return response;
-    }
-
-    const licenseId = `lic_${Date.now()}_${String(voiceId).slice(-4)}`;
-
-    return NextResponse.json({
-      success: true,
-      data: {
-        licenseId,
-        status: "active",
-        voiceId,
-        licenseType,
-        paymentFrom: payment.from,
-        paymentTo: payment.to,
-        paymentValue: payment.value,
-        message: "Voice license successfully activated via x402 payment.",
-        expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000,
-      },
-    });
-  } catch (error) {
-    if (error instanceof z.ZodError) {
-      return NextResponse.json({
-        success: false,
-        error: `Validation error: ${error.issues.map(e => `${e.path.join('.')}: ${e.message}`).join(', ')}`
-      }, { status: 400 });
-    }
-    console.error("License purchase error:", error);
-    return NextResponse.json(
-      {
-        success: false,
-        error: "Failed to process license request",
-      },
-      { status: 500 }
-    );
-  }
+  return retiredX402Response(req);
 }
 
 /**
- * GET /api/marketplace/license?licenseeAddress=0x...
+ * GET /api/marketplace/license?licenseeAddress=0x...&voiceId=123
  *
- * Get licenses for an address
+ * Read the caller's license for one voice from the live contract. The market
+ * contract does not support enumerating every license for an address, so
+ * voiceId is required rather than returning a misleading empty list.
  */
 export async function GET(req: NextRequest): Promise<NextResponse> {
   try {
     const { searchParams } = new URL(req.url);
     const licenseeAddress = searchParams.get("licenseeAddress");
+    const contractVoiceId = normalizeContractVoiceId(searchParams.get("voiceId"));
 
     if (!licenseeAddress || !/^0x[a-fA-F0-9]{40}$/.test(licenseeAddress)) {
       return NextResponse.json(
-        {
-          success: false,
-          error: "Valid licensee address required",
-        },
-        { status: 400 }
+        { success: false, error: "Valid licenseeAddress required (0x + 40 hex)" },
+        { status: 400 },
       );
     }
 
-    // TODO: Replace with actual database query once license storage is implemented
+    if (!contractVoiceId) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "voiceId is required because VoiceLicenseMarket cannot enumerate licenses by licensee",
+          example: "/api/marketplace/license?licenseeAddress=0x...&voiceId=123",
+        },
+        { status: 400 },
+      );
+    }
+
+    if (!marketAddress) {
+      return NextResponse.json(
+        { success: false, error: "VoiceLicenseMarket contract is not configured" },
+        { status: 503 },
+      );
+    }
+
+    const voiceId = BigInt(contractVoiceId);
+    const licensee = licenseeAddress as Address;
+    const hasActiveLicense = await client.readContract({
+      address: marketAddress,
+      abi: VoiceLicenseMarketABI,
+      functionName: "hasActiveLicense",
+      args: [voiceId, licensee],
+    });
+
+    if (!hasActiveLicense) {
+      return NextResponse.json({
+        success: true,
+        data: {
+          licenseeAddress,
+          voiceId: contractVoiceId,
+          license: null,
+          total: 0,
+        },
+      });
+    }
+
+    const licenseId = await client.readContract({
+      address: marketAddress,
+      abi: VoiceLicenseMarketABI,
+      functionName: "getUserLicense",
+      args: [voiceId, licensee],
+    });
+
+    const license = await client.readContract({
+      address: marketAddress,
+      abi: VoiceLicenseMarketABI,
+      functionName: "getLicense",
+      args: [licenseId],
+    }) as {
+      licensee: Address;
+      voiceId: bigint;
+      isExclusive: boolean;
+      purchasedAt: bigint;
+      usageCount: bigint;
+      isActive: boolean;
+    };
+
     return NextResponse.json({
       success: true,
       data: {
-        licenses: [],
-        total: 0,
+        licenseeAddress,
+        voiceId: contractVoiceId,
+        license: {
+          licenseId: licenseId.toString(),
+          licensee: license.licensee,
+          voiceId: license.voiceId.toString(),
+          licenseType: license.isExclusive ? "exclusive" : "non-exclusive",
+          purchasedAt: Number(license.purchasedAt) * 1000,
+          usageCount: license.usageCount.toString(),
+          isActive: license.isActive,
+          chainId: base.id,
+          contractAddress: marketAddress,
+        },
+        total: 1,
       },
     });
   } catch (error) {
-    console.error("Get licenses error:", error);
+    console.error("Get license error:", error);
     return NextResponse.json(
-      {
-        success: false,
-        error: "Failed to fetch licenses",
-      },
-      { status: 500 }
+      { success: false, error: "Failed to read license from VoiceLicenseMarket" },
+      { status: 500 },
     );
   }
 }
-
-export const dynamic = "force-dynamic";

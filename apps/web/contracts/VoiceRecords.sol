@@ -42,7 +42,7 @@ contract VoiceRecords is Ownable, Pausable, ReentrancyGuard {
         uint256 timestamp;
         bool isAgentContent;
         string category;       // e.g., "defi", "governance", "alpha"
-        uint256 x402Price;     // 0 = free, otherwise price in wei
+        uint256 x402Price;     // 0 = free, otherwise price in atomic USDC units (6 decimals)
         address agentId;       // For agent-authored content
         bool isDeleted;        // Soft delete flag
         uint256 views;         // View counter

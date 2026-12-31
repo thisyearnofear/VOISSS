@@ -11,7 +11,7 @@
  *   - generation_started    — vocalize POST sent
  *   - generation_succeeded  — audio URL returned
  *   - generation_failed     — error response
- *   - first_playback        — audio element .play() resolves
+ *   - first_playback        — shared player playback starts
  *   - elapsed_to_first_win  — ms from page load → playback
  */
 
@@ -22,8 +22,6 @@ interface TelemetryEvent {
   voiceId?: string;
   elapsed?: number;
   error?: string;
-  pack?: string;
-  amount?: number;
 }
 
 const EVENTS_KEY = "voisss_telemetry_queue";
@@ -170,16 +168,6 @@ export function trackGenerationFailed(voiceId: string, error: string) {
 export function trackFirstPlayback(voiceId: string) {
   if (!isBrowser()) return;
   pushQueue([{ event: "first_playback", ts: Date.now(), page: page(), voiceId, elapsed: elapsed() }]);
-}
-
-export function trackPaymentInitiated(pack: string, amount: number) {
-  if (!isBrowser()) return;
-  pushQueue([{ event: "payment_initiated", ts: Date.now(), page: page(), pack, amount }]);
-}
-
-export function trackPaymentCompleted(pack: string, amount: number) {
-  if (!isBrowser()) return;
-  pushQueue([{ event: "payment_completed", ts: Date.now(), page: page(), pack, amount }]);
 }
 
 export function flushNow() { return flush(); }

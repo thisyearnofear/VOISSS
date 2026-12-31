@@ -7,7 +7,7 @@ const VALID_LICENSE_TYPES = ["exclusive", "non-exclusive"] as const;
  * GET /api/marketplace/voices
  *
  * Browse available voice listings.
- * Query params: language, tone, minPrice, maxPrice, licenseType, contributor
+ * Query params: language, tone, minPrice, maxPrice, licenseType, contributor, limit
  */
 export async function GET(req: NextRequest): Promise<NextResponse> {
   try {
@@ -19,6 +19,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     const maxPrice = searchParams.get("maxPrice");
     const contributor = searchParams.get("contributor");
     const rawLicenseType = searchParams.get("licenseType");
+    const rawLimit = searchParams.get("limit");
 
     // Validate licenseType if provided
     const licenseType = rawLicenseType
@@ -34,9 +35,36 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       }, { status: 400 });
     }
 
+    for (const [name, value] of [["minPrice", minPrice], ["maxPrice", maxPrice]] as const) {
+      if (value && !/^\d+$/.test(value)) {
+        return NextResponse.json({
+          success: false,
+          error: `Invalid ${name}. Must be an integer atomic USDC amount.`
+        }, { status: 400 });
+      }
+    }
+
+    let limit: number | null = null;
+    if (rawLimit !== null) {
+      if (!/^\d+$/.test(rawLimit)) {
+        return NextResponse.json({
+          success: false,
+          error: 'Invalid limit. Must be an integer between 1 and 500.'
+        }, { status: 400 });
+      }
+      limit = Number.parseInt(rawLimit, 10);
+      if (limit < 1 || limit > 500) {
+        return NextResponse.json({
+          success: false,
+          error: 'Invalid limit. Must be an integer between 1 and 500.'
+        }, { status: 400 });
+      }
+    }
+
     // Merged catalog: on-chain licensed listings + platform (ElevenLabs)
     // voices. Origin is passed so the catalog fetch can use the same-origin
     // /api/voices proxy where one is configured.
+    const origin = new URL(req.url).origin;
     const voices = await getMarketplaceCatalog(
       {
         language,
@@ -46,14 +74,20 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
         contributor,
         licenseType,
       },
-      new URL(req.url).origin
+      origin
     );
+    const limitedVoices = limit === null ? voices : voices.slice(0, limit);
+    const voicesWithLicenseManifests = limitedVoices.map((voice) => ({
+      ...voice,
+      licenseManifestUrl: `${origin}/api/licenses/manifest?voiceId=${encodeURIComponent(voice.contractVoiceId)}`,
+    }));
 
     return NextResponse.json({
       success: true,
       data: {
-        voices,
+        voices: voicesWithLicenseManifests,
         total: voices.length,
+        count: voicesWithLicenseManifests.length,
       },
     });
   } catch (error) {

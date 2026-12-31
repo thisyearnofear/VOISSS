@@ -4,8 +4,9 @@ import {
   TimedTranscriptSchema,
   type TranscriptTemplate,
 } from '@voisss/shared/types/transcript';
-import { getTierForBalance, applyUserBranding } from '@voisss/shared';
 import { cacheGet, cacheSet } from './cache';
+import { requireAuth } from '@/lib/auth';
+import { getIdentifier, getRateLimitHeaders, rateLimiters } from '@/lib/rate-limit';
 import { renderCarouselSlidesAsSvg, renderMp4StoryboardManifest } from './svg-render';
 
 export const runtime = 'nodejs';
@@ -19,10 +20,6 @@ type ExportRequest = {
   /** optional input audio blob as Uint8Array */
   audioBlob?: number[];
   style?: any;
-  /** User branding options */
-  userAddress?: string;
-  fid?: number;
-  brandingTemplateId?: string;
 };
 
 function getTemplate(templateId: string): TranscriptTemplate | null {
@@ -39,6 +36,16 @@ function getTemplate(templateId: string): TranscriptTemplate | null {
  */
 export async function POST(req: NextRequest) {
   try {
+    requireAuth(req);
+
+    const rateLimitResult = await rateLimiters.standard.check(getIdentifier(req));
+    if (!rateLimitResult.success) {
+      return NextResponse.json(
+        { error: 'Rate limit exceeded' },
+        { status: 429, headers: getRateLimitHeaders(rateLimitResult) }
+      );
+    }
+
     const body = (await req.json()) as ExportRequest;
 
     if (!body.kind || !body.templateId || !body.transcript) {
@@ -61,53 +68,9 @@ export async function POST(req: NextRequest) {
     const jobId = `export_${body.kind}_${Date.now()}`;
 
     if (body.kind === 'carousel') {
-      // Apply user branding if user info provided
-      let brandedTemplate = template;
-
-      if (body.userAddress) {
-        try {
-          // Get user token balance
-          const balanceResponse = await fetch(`${process.env.NEXT_PUBLIC_APP_URL}/api/user/token-balance`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              address: body.userAddress,
-              tokenAddress: process.env.NEXT_PUBLIC_VOISSS_TOKEN_ADDRESS,
-              chainId: parseInt(process.env.NEXT_PUBLIC_BASE_CHAIN_ID || '84532')
-            }),
-          });
-
-          if (balanceResponse.ok) {
-            const balanceData = await balanceResponse.json();
-            const balance = BigInt(balanceData.balance || '0');
-            const tier = getTierForBalance(balance);
-
-            // Check PapaJams token
-            const papaJamsResponse = await fetch(`${process.env.NEXT_PUBLIC_APP_URL}/api/tokens/check-papajams`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ address: body.userAddress }),
-            });
-
-            let hasPapaJamsToken = false;
-            if (papaJamsResponse.ok) {
-              const papaJamsData = await papaJamsResponse.json();
-              hasPapaJamsToken = papaJamsData.hasPapaJamsToken || false;
-            }
-
-            // Apply user branding to template
-            brandedTemplate = applyUserBranding(template, {
-              tier,
-              hasPapaJamsToken,
-              username: body.fid ? `fid:${body.fid}` : undefined,
-            });
-          }
-        } catch (brandingError) {
-          console.error('Branding failed, using default:', brandingError);
-        }
-      }
-
-      const slides = renderCarouselSlidesAsSvg({ transcript, template: brandedTemplate, style: body.style });
+      // Carousel templates are fixed editorial artifacts. Token-tier branding
+      // was part of the retired freemium/social experiment and is no longer applied.
+      const slides = renderCarouselSlidesAsSvg({ transcript, template, style: body.style });
         const payload = {
           jobId,
           status: 'complete',
@@ -116,11 +79,6 @@ export async function POST(req: NextRequest) {
           transcriptId: transcript.id,
           format: 'svg',
           slides,
-          branding: body.userAddress ? {
-            userAddress: body.userAddress,
-            fid: body.fid,
-            templateId: body.brandingTemplateId,
-          } : null,
         };
         cacheSet(cacheKey, payload);
         return NextResponse.json({ ok: true, ...payload });
@@ -200,6 +158,9 @@ export async function POST(req: NextRequest) {
 
 return NextResponse.json({ error: 'Unknown export kind' }, { status: 400 });
   } catch (err: any) {
+    if (err?.message === 'No authentication token' || err?.message === 'Invalid or expired session') {
+      return NextResponse.json({ error: 'Please sign in before exporting transcript artifacts' }, { status: 401 });
+    }
     return NextResponse.json({ error: err?.message || 'Export failed' }, { status: 500 });
   }
 }

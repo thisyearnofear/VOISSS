@@ -19,7 +19,7 @@ const studioAnalysisSchema = z.object({
     actionItems: z.array(z.string()),
   }),
   humanityCertificate: z.object({
-    status: z.enum(["verified-human", "review-needed", "uncertain"]),
+    status: z.enum(["human-like", "review-needed", "uncertain"]),
     badge: z.string(),
     confidence: z.number(),
     verdict: z.string(),
@@ -53,11 +53,11 @@ Return:
     "title": "A strong publishing title under 60 characters",
     "summary": ["point one", "point two", "point three"],
     "tags": ["tag1", "tag2", "tag3", "tag4", "tag5"],
-    "actionItems": ["caption for X/Farcaster", "caption for TikTok/Reels", "creator next step"]
+    "actionItems": ["marketplace description improvement", "licensing or consent next step", "rights-aware distribution note"]
   },
   "humanityCertificate": {
-    "status": "verified-human" | "review-needed" | "uncertain",
-    "badge": "Short trust badge label",
+    "status": "human-like" | "review-needed" | "uncertain",
+    "badge": "Exactly one of: Human-likeness signal, Review needed, Uncertain",
     "confidence": 0.0,
     "verdict": "One-sentence assessment",
     "humanSignals": ["signal 1", "signal 2", "signal 3"],
@@ -69,7 +69,9 @@ Return:
 Rules:
 - Base conclusions on transcript content and any speech markers present.
 - Since this is transcript-only (not raw audio), be conservative with authenticity assessments.
-- Prefer "review-needed" over "verified-human" unless transcript evidence is very strong.
+- Prefer "review-needed" over "human-like" unless transcript evidence is unusually strong.
+- "human-like" means only that automated analysis observed human-like vocal/textual markers; never claim identity, consent, ownership, or rights verification.
+- The verdict must explicitly say this is an automated signal and not legal or identity verification.
 - Confidence must be between 0 and 1, and should be capped at 0.75 for transcript-only analysis.
 - Return ONLY valid JSON.
 `;
@@ -85,11 +87,11 @@ Return:
     "title": "A strong publishing title under 60 characters",
     "summary": ["point one", "point two", "point three"],
     "tags": ["tag1", "tag2", "tag3", "tag4", "tag5"],
-    "actionItems": ["caption for X/Farcaster", "caption for TikTok/Reels", "creator next step"]
+    "actionItems": ["marketplace description improvement", "licensing or consent next step", "rights-aware distribution note"]
   },
   "humanityCertificate": {
-    "status": "verified-human" | "review-needed" | "uncertain",
-    "badge": "Short trust badge label",
+    "status": "human-like" | "review-needed" | "uncertain",
+    "badge": "Exactly one of: Human-likeness signal, Review needed, Uncertain",
     "confidence": 0.0,
     "verdict": "One-sentence assessment",
     "humanSignals": ["signal 1", "signal 2", "signal 3"],
@@ -100,6 +102,8 @@ Return:
 
 Rules:
 - Focus on likely human vocal performance markers, not biometric identification.
+- "human-like" means only that automated analysis observed human-like vocal markers; never claim identity, consent, ownership, or rights verification.
+- The verdict must explicitly say this is an automated signal and not legal or identity verification.
 - Confidence must be between 0 and 1.
 - If the sample is noisy, compressed, or too short, downgrade to "review-needed" or "uncertain".
 - Be cautious: do not claim certainty when evidence is weak.

@@ -14,10 +14,13 @@ const LISTENING_ROUTES = new Set([
   "/generate",
   "/developers",
   "/benchmarks",
+  "/help",
+  "/contact",
+  "/privacy",
 ]);
 
 /** Dark graphite surfaces (workspace-style tooling). */
-const DARK_ROUTES = new Set(["/generate", "/benchmarks"]);
+const DARK_ROUTES = new Set(["/generate", "/benchmarks", "/help", "/contact", "/privacy"]);
 
 /** Listening Room surfaces get the lr-shell chrome (nav + shared player bar)
  *  and keep playback alive across navigation; everything else is legacy. */

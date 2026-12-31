@@ -57,7 +57,7 @@ export default function NewsletterSection() {
             Stay in the loop
           </h2>
           <p className="text-gray-400 text-lg mb-8 max-w-2xl mx-auto">
-            Get the latest updates on new voices, API features, and early access to our creator rewards program.
+            Get concise updates on voice inventory, licensing evidence, API changes, and contributor onboarding.
           </p>
 
           {status === "success" ? (

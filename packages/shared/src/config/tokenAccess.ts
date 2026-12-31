@@ -1,3 +1,5 @@
+import { DEFAULT_VOISSS_TEMPLATES } from '../types/transcript';
+
 /**
  * Unified Token Access Configuration
  * Single source of truth for $voisss holding tiers and burn actions
@@ -175,10 +177,6 @@ export function getAvailableTemplates(
   tier: TokenTier,
   hasPapaJamsToken: boolean = false
 ): any[] {
-  // Import here to avoid circular dependency
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { DEFAULT_VOISSS_TEMPLATES } = require('../types/transcript');
-
   return DEFAULT_VOISSS_TEMPLATES.filter((template: any) => {
     if (!template.branding) return true; // No branding requirements
 

@@ -87,7 +87,7 @@ async function sendConfirmation(email: string): Promise<boolean> {
         to: [email],
         subject: "You're on the VOISSS list 🎤",
         html: `<h2>You're on the list</h2>
-<p>Thanks for subscribing to VOISSS — new voices, API features, and creator rewards, no spam.</p>
+<p>Thanks for subscribing to VOISSS — voice inventory, licensing evidence, API changes, and contributor onboarding. No spam.</p>
 <p>Try the demo: <a href="https://voisss.famile.xyz/generate">voisss.famile.xyz/generate</a></p>`,
       }),
     });

@@ -1,5 +1,8 @@
 # /studio "Earn 70%" Hero
 
+> **Current status:** archived/reference-only — Historical design note for a removed /studio hero. The current contributor surface is /sell and the 70% split applies only to contributor license purchases, not per-character generation.
+
+
 The `/studio` page (contributor recording tool) opens with a short
 hero that closes the click-through from the homepage showcase. The
 homepage's `OriginalVsAiShowcase` expands to explain the product

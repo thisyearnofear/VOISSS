@@ -1,140 +1,106 @@
 # Getting Started with VOISSS
 
-Welcome! This guide will help you get started with VOISSS in under 5 minutes.
+VOISSS is rights-evidenced voice infrastructure for agents, developers, and voice contributors. The focused product surfaces are Discover (`/marketplace`), Workspace (`/generate`), Contributors (`/sell`), and Developers (`/developers`).
+
+Live app: https://voisss.famile.xyz
 
 ---
 
-## For AI Agent Developers
+## For agent and application developers
 
-### 1. Try the API (No Signup Required)
+### 1. Listen before integrating
+
+Browse https://voisss.famile.xyz/marketplace and inspect voice samples. Catalog samples are free and do not require an account.
+
+### 2. Inspect rights evidence
 
 ```bash
-# Get a voice sample (preview mode - free)
+curl "https://voisss.famile.xyz/api/licenses/manifest?voiceId=21m00Tcm4TlvDq8ikWAM"
+```
+
+Check `rights.permissionModel`, `rights.status`, `rights.consent.state`, `rights.permittedUses`, `rights.duration`, `rights.revocation`, and `limitations` before relying on rights. Provider catalog voices are provider-terms inventory; contributor listings are contributor-claimed unless explicit machine-readable license terms are attached.
+
+### 3. Generate a free preview
+
+```bash
 curl -X POST https://voisss.famile.xyz/api/agents/vocalize \
   -H "Content-Type: application/json" \
+  --output voisss-preview.mp3 \
   -d '{
     "text": "Hello from VOISSS!",
-    "voiceId": "CwhRBWXzGAHq8TQ4Fs17",
+    "voiceId": "21m00Tcm4TlvDq8ikWAM",
     "preview": true
   }'
 ```
 
-### 2. Browse Available Voices
+Preview responses are ephemeral `audio/mpeg`, not JSON. They are capped at 500 characters. Do not send a caller-controlled `agentAddress` in preview requests.
 
-Visit https://voisss.famile.xyz/marketplace to see all available voices with samples.
+### 4. Integrate paid generation
 
-### 3. Integrate with Your Agent
+Standard paid generation uses x402 exact USDC payment on Base:
 
-**SDK (publishing to npm soon — currently in monorepo at packages/sdk):**
-```typescript
-import { VoisssClient } from '@voisss/sdk';
-const client = new VoisssClient({ agentAddress: '0x...', network: 'base-mainnet' });
-const audio = await client.vocalize({ text: 'Hello world!', voiceId: 'sarah-professional' });
-console.log(audio.data?.audioUrl); // ipfs://...
-```
+1. POST `/api/agents/vocalize` with `{ text, voiceId, agentAddress }` and no payment header.
+2. Read the live HTTP 402 requirements (`accepts[0]` in the x402 v1 shape).
+3. Sign USDC `TransferWithAuthorization` in the payer wallet.
+4. Retry with the standard x402 `X-PAYMENT` header.
+5. Inspect both the audio output and `data.license` evidence.
 
-**Direct API (no install — works today):**
+The paid response can include a license manifest, manifest hash/URI, generation receipt, output audio SHA-256, payment evidence, and receipt storage state. `payment.costUnits` is integer smallest-unit USDC (6 decimals), not EVM wei.
+
+See [AGENT_API.md](./AGENT_API.md) and the `/developers` page for runnable x402 examples.
+
+### 5. Contributor license purchases
+
+Contributor license purchases are not plain x402 transfers. Use:
+
 ```bash
-# Free preview — no wallet required
-curl -X POST https://voisss.famile.xyz/api/agents/vocalize \
-  -H "Content-Type: application/json" \
-  -d '{"text":"Hello!","voiceId":"21m00Tcm4TlvDq8ikWAM","preview":true}'
-
-# Paid — add X-OWS-Wallet header; retry on 402 with X-PAYMENT
-curl -X POST https://voisss.famile.xyz/api/agents/vocalize \
-  -H "X-OWS-Wallet: 0xYOUR_ADDR" -H "X-OWS-Chain: eip155:8453" \
-  -d '{"text":"Hello!","voiceId":"21m00Tcm4TlvDq8ikWAM"}'
+POST /api/marketplace/license/prepare
 ```
 
-See [AGENT_API.md](./AGENT_API.md) for the full x402 signing flow.
+The endpoint returns exact calldata for exact-price USDC approval and `VoiceLicenseMarket.purchaseLicense(voiceId)`. The executing wallet becomes the on-chain licensee. Then verify a specific pair with:
 
-### 4. Payment Options
+```bash
+GET /api/marketplace/license?licenseeAddress=0x...&voiceId=123
+```
 
-**Option A: Pay-as-you-go (x402)**
-- No signup required
-- Pay ~$0.000001/character
-- USDC on Base mainnet
-
-**Option B: Prepaid Credits**
-- Register your agent on-chain
-- Deposit USDC to AgentRegistry
-- Get tier-based discounts (up to 50% off)
-
-**Option C: Multi-Chain (OWS)**
-- Pay from any supported chain
-- Chain-specific pricing (Solana 15% cheaper)
-- Zero-trust identity via signatures
-
-**Option D: Autonomous Commerce (ACP)**
-- Discoverable on the Virtuals Protocol marketplace
-- USDC-escrowed jobs with automated delivery
-- VOISSS auto-bids on high-confidence opportunities (confidence threshold 80/100 by default, configurable)
-
-### 5. Read the Docs
-
-- [ACP Specification](./ACP_SPECIFICATION.md)
-- [API Reference](./AGENT_API.md)
-- [Payment Guide](./BLOCKCHAIN.md)
-- [Quick Start](./QUICKSTART.md)
+The 70/30 split applies only to license-purchase payment at purchase time; it is not automatic per-generation royalty distribution.
 
 ---
 
-## For Voice Contributors
+## For voice contributors
 
-### 1. Connect Your Wallet
+### 1. Open the contributor surface
 
-Visit https://voisss.famile.xyz and click "Sign In" to connect your Base wallet.
+Go to https://voisss.famile.xyz/sell and sign in with a Base account.
 
-### 2. Record Your Voice
+### 2. Record original audio
 
-1. Go to https://voisss.famile.xyz/studio
-2. Click "Start Recording"
-3. Record a 30-60 second sample
-4. Add metadata (name, description, tags)
+Record or prepare original audio in the contributor studio. AI-transformed and dubbed versions can exist as provenance/derivative artifacts, but they are not contributor license inventory in the current listing flow.
 
-### 3. Create a Contributor Clone
+### 3. Make the rights attestation explicit
 
-1. Open **Advanced Tools** after recording
-2. Select the fingerprint action on the audio version you want to clone
-3. Name the voice, add an optional description, and confirm contributor consent
-4. Submit to archive the reference sample on IPFS and create an ElevenLabs voice ID
+Before marketplace listing, the flow requires the contributor to affirm that they own/control the voice and to select at least one permitted use. This is a contributor attestation, not independent legal verification.
 
-The clone flow requires the contributor to be signed in. VOISSS pins the reference audio to IPFS before creating the provider voice, so the voice ID can be tied back to contributor provenance.
+### 4. Optionally clone a controlled voice
 
-### 4. Set Your Pricing
+The advanced clone flow can archive reference samples to IPFS and create an ElevenLabs voice ID. Cloning requires sign-in and contributor consent. A provider voice ID alone does not create a broad license; machine-readable terms still matter.
 
-Choose your licensing tier:
-- **Developer:** $49/mo (10K calls)
-- **Startup:** $499/mo (100K calls)
-- **Enterprise:** $2K+/mo (unlimited)
+### 5. Prepare a marketplace listing
 
-You earn **70% of all revenue** from your voice licenses.
-
-### 5. Submit for Review
-
-Your voice will be reviewed for quality and authenticity. Once approved, it goes live on the marketplace.
-
-### 6. Track Your Earnings
-
-Visit https://voisss.famile.xyz/marketplace/dashboard to see:
-- Active licenses
-- Monthly earnings
-- Usage statistics
-- Payout history
+When `VoiceLicenseMarket` is configured, original recordings can be listed with a contributor-selected price and permitted-use scope. The marketplace indexer only surfaces inventory where the listing contributor matches the referenced `VoiceRecords` owner. Missing, private, or owner-mismatched inventory is excluded rather than sold as unverifiable supply.
 
 ---
 
-## Need Help?
+## What is retired
 
-- **Documentation:** [docs/](./docs/)
-- **GitHub Issues:** https://github.com/thisyearnofear/VOISSS/issues
-- **Telegram:** https://t.me/+jG3_jEJF8YFmOTY1
+Missions/themes, engagement rewards, referrals, token-tier pricing endpoints, token-burn actions, market-intelligence scraping, conversational voice-assistant/tool endpoints, public prepaid-credit endpoints, Butler memory, ACP listener control, fiat license checkout, Stripe prepaid credit packs, x402 license activation, marketplace trends, and ElevenLabs account import are retired web surfaces. They return explicit 410 responses where compatibility endpoints remain.
 
----
+## Quick links
 
-## Quick Links
-
-- **Live App:** https://voisss.famile.xyz
-- **Marketplace:** https://voisss.famile.xyz/marketplace
-- **API Docs:** https://voisss.famile.xyz/agents
-- **GitHub:** https://github.com/thisyearnofear/VOISSS
+- Live app: https://voisss.famile.xyz
+- Discover: https://voisss.famile.xyz/marketplace
+- Workspace: https://voisss.famile.xyz/generate
+- Contributors: https://voisss.famile.xyz/sell
+- Developers: https://voisss.famile.xyz/developers
+- API documentation: [AGENT_API.md](./AGENT_API.md)
+- Contract/payment notes: [BLOCKCHAIN.md](./BLOCKCHAIN.md)

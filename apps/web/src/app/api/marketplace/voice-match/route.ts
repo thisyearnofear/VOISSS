@@ -1,3 +1,4 @@
+import { createHash } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import {
   getMarketplaceCatalog,
@@ -8,6 +9,7 @@ import {
   getRateLimitHeaders,
   rateLimiters,
 } from "@/lib/rate-limit";
+import { requireAuth } from "@/lib/auth";
 import rubric from "@/lib/matching/rubric.v1.json";
 import { heuristicMatch } from "@/lib/matching/heuristic";
 
@@ -66,6 +68,48 @@ interface ScorableVoice {
 // the Jev round-trip, not a fresh chain/indexer scan.
 let listingsCache: { voices: MarketplaceVoice[]; at: number } | null = null;
 const LISTINGS_TTL_MS = 30_000;
+
+// Remote evaluator responses are expensive and deterministic for the same
+// brief/catalog. Cache complete response data briefly so repeated keystrokes,
+// retries, and multiple visitors do not multiply provider spend. This is a
+// cost/cache layer only — not a durable analytics store.
+const MATCH_CACHE_TTL_MS = 10 * 60_000;
+const MATCH_CACHE_MAX_ENTRIES = 200;
+const matchCache = new Map<string, { at: number; data: unknown }>();
+
+function matchCacheKey(brief: string, voices: ScorableVoice[]): string {
+  const canonicalVoices = voices.map((voice) => ({
+    id: voice.id,
+    title: voice.title,
+    tone: voice.tone,
+    pitch: voice.pitch,
+    language: voice.language,
+    accent: voice.accent,
+    tags: voice.tags,
+    licenseType: voice.licenseType,
+  }));
+  return createHash('sha256')
+    .update(JSON.stringify({ brief: brief.trim().toLowerCase(), voices: canonicalVoices }))
+    .digest('hex');
+}
+
+function readMatchCache(key: string): unknown | null {
+  const hit = matchCache.get(key);
+  if (!hit) return null;
+  if (Date.now() - hit.at >= MATCH_CACHE_TTL_MS) {
+    matchCache.delete(key);
+    return null;
+  }
+  return hit.data;
+}
+
+function writeMatchCache(key: string, data: unknown) {
+  if (matchCache.size >= MATCH_CACHE_MAX_ENTRIES) {
+    const oldest = matchCache.keys().next().value;
+    if (oldest) matchCache.delete(oldest);
+  }
+  matchCache.set(key, { at: Date.now(), data });
+}
 
 async function getCatalogVoices(origin: string): Promise<ScorableVoice[]> {
   if (!listingsCache || Date.now() - listingsCache.at >= LISTINGS_TTL_MS) {
@@ -300,12 +344,13 @@ function readScore(answer: any) {
  * then TYPESAFE_API_KEY for the direct TypeSafe API.
  *
  * Body: { brief: string, voices?: ScorableVoice[] }
- * `voices` is optional — supply a catalog to score your own roster; when
- * omitted, live marketplace listings are scored.
+ * `voices` is optional — supply a catalog to score your own roster. Because
+ * custom catalogs turn the endpoint into a paid evaluator, that mode requires
+ * caller authentication; public matching uses the live marketplace catalog.
  */
 export async function POST(req: NextRequest): Promise<NextResponse> {
   const identifier = getIdentifier(req);
-  const rateLimitCheck = await rateLimiters.standard.check(identifier);
+  const rateLimitCheck = await rateLimiters.voiceGeneration.check(identifier);
   if (!rateLimitCheck.success) {
     return NextResponse.json(
       { success: false, error: "Rate limit exceeded" },
@@ -315,7 +360,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
   const gatewayKey = process.env.AI_GATEWAY_API_KEY;
   const typeSafeKey = process.env.TYPESAFE_API_KEY;
-  // Intelligent fallback: when Jev is not configured, return a local rubreplay
+  // Intelligent fallback: when Jev is not configured, return a local rubric replay
   // heuristic so the loom never dead-ends. Provider is explicitly "heuristic".
   const jevConfigured = !!(gatewayKey || typeSafeKey);
 
@@ -342,6 +387,21 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     );
   }
 
+  if (catalog) {
+    try {
+      requireAuth(req);
+    } catch {
+      return NextResponse.json(
+        {
+          success: false,
+          code: "AUTH_REQUIRED",
+          error: "Wallet authentication is required to evaluate a caller-supplied roster",
+        },
+        { status: 401 }
+      );
+    }
+  }
+
   // Resolve catalog once — used by both Jev and heuristic paths.
   let voices: ScorableVoice[] = [];
   try {
@@ -361,10 +421,17 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     });
   }
 
+  const cacheKey = matchCacheKey(brief, voices);
+  const cached = readMatchCache(cacheKey);
+  if (cached) {
+    return NextResponse.json({ success: true, data: cached });
+  }
+
   // If Jev is not configured, serve the heuristic immediately — never 503.
   if (!jevConfigured) {
     const h = heuristicMatch(brief, voices, { jevError: "jev_not_configured" });
     console.log(JSON.stringify({ event: "voice_match", mode: "heuristic", reason: "jev_not_configured", archetype: h.archetype, rubric: h.meta.rubric, voiceCount: voices.length, at: new Date().toISOString() }));
+    writeMatchCache(cacheKey, h);
     return NextResponse.json({ success: true, data: h });
   }
 
@@ -445,9 +512,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         .map((m) => m.label);
     });
 
-    // Outcome-learning telemetry: ranked matches are the "shown" leg of the
-    // brief → shown → previewed → used funnel. Downstream events reweight
-    // rubric dimension weights over time (see rubric.v1.json outcome_learning).
+    // Cost/diagnostic telemetry only. The former match-events/outcome-learning
+    // funnel is retired, and raw briefs are not logged because they can contain
+    // unreleased scripts or other sensitive creative material.
     const topRanked = Object.entries(scores)
       .sort((a, b) => b[1] - a[1])
       .slice(0, 5)
@@ -457,7 +524,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         event: "voice_match",
         archetype: archetypeKey,
         rubric: rubric.version,
-        brief: brief.slice(0, 200),
+        briefHash: createHash('sha256').update(brief).digest('hex').slice(0, 16),
         voiceCount: voices.length,
         topRanked,
         latencyMs: result.latencyMs,
@@ -465,29 +532,28 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       })
     );
 
-    return NextResponse.json({
-      success: true,
-      data: {
-        scores,
-        holisticScores,
-        archetype: archetypeKey,
-        dimensionLevels,
-        reasons,
-        briefInsights: {
-          emotion: readChoice(answers.emotion),
-          useCase: readChoice(answers.use_case),
-          urgency: readScore(answers.urgency),
-        },
-        meta: {
-          latencyMs: result.latencyMs,
-          questionCount: voices.length * (1 + DIMENSIONS.length) + 3,
-          model: result.model,
-          provider: gatewayKey ? "vercel-ai-gateway" : "typesafe",
-          rubric: rubric.version,
-          usage: result.usage ?? null,
-        },
+    const responseData = {
+      scores,
+      holisticScores,
+      archetype: archetypeKey,
+      dimensionLevels,
+      reasons,
+      briefInsights: {
+        emotion: readChoice(answers.emotion),
+        useCase: readChoice(answers.use_case),
+        urgency: readScore(answers.urgency),
       },
-    });
+      meta: {
+        latencyMs: result.latencyMs,
+        questionCount: voices.length * (1 + DIMENSIONS.length) + 3,
+        model: result.model,
+        provider: gatewayKey ? "vercel-ai-gateway" : "typesafe",
+        rubric: rubric.version,
+        usage: result.usage ?? null,
+      },
+    };
+    writeMatchCache(cacheKey, responseData);
+    return NextResponse.json({ success: true, data: responseData });
   } catch (error) {
     console.error("[voice-match] Jev error, falling back to heuristic:", error);
     try {
@@ -495,6 +561,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         jevError: error instanceof Error ? error.message.slice(0, 200) : "jev_failed",
       });
       console.log(JSON.stringify({ event: "voice_match", mode: "heuristic", reason: "jev_error", archetype: h.archetype, rubric: h.meta.rubric, voiceCount: voices.length, at: new Date().toISOString() }));
+      writeMatchCache(cacheKey, h);
       return NextResponse.json({ success: true, data: h });
     } catch (heuristicError) {
       console.error("[voice-match] Heuristic fallback also failed:", heuristicError);

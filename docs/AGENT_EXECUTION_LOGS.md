@@ -1,5 +1,8 @@
 # VOISSS — Agent Execution Logs (Product Evidence)
 
+> **Current status:** archived/reference-only — Historical hackathon/execution evidence. Retired agent surfaces described here are not active product behavior.
+
+
 Compiled: 2026-06-28 13:12:26 UTC
 Source: https://voisss.famile.xyz
 

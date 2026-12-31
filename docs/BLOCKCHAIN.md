@@ -1,136 +1,113 @@
-# VOISSS Blockchain & Marketplace
+# VOISSS Blockchain & Payment Notes
 
-## Active Blockchains
+## Active chain for the focused web product
 
-| Platform | Network | Chain ID | Status |
-|----------|---------|----------|--------|
-| Web | Base Mainnet | 8453 | ✅ Production |
-| Mobile | Scroll Sepolia | 534351 | 🔄 Development |
+| Network | Chain ID | Status |
+|---|---:|---|
+| Base Mainnet | 8453 | Production target |
+| Base Sepolia | 84532 | Development/testing |
 
-## Smart Contracts (Base Mainnet)
+Scroll, Starknet, and other hackathon-era chain work are not part of the focused web license-evidence product.
 
-| Contract | Address | Purpose |
-|----------|---------|---------|
-| AgentRegistry (v2) | `0xBE857DB4B4bD71a8bf8f50f950eecD7dDe68b85c` | Agent registration, USDC credits |
-| ReputationRegistry | `0xA09094Cc126166deC8800a7Ada7a3BbDAA32B127` | Agent reputation tracking |
-| VoiceRecords | `0x32bd629fBD5096b37f1cAee011A7E481A09Ac54D` | Recording storage |
-| $VOISSS Token | `0x1c3174c2aea455f1efb088e4ca4ecb4ab52d1b07` | Access tiers |
-| $PAPAJAMS Token | `0x2e9be99b199c874bd403f1b70fcaa9f11f47b96c` | Creator rewards |
-| USDC | `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913` | Payment token (6 decimals) |
+## Relevant contracts and assets
 
-## Token Systems
+| Contract / asset | Address | Role |
+|---|---|---|
+| Base USDC | `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913` | x402 and license-purchase payment asset |
+| AgentRegistry v2 | `0xBE857DB4B4bD71a8bf8f50f950eecD7dDe68b85c` | Legacy/on-chain agent registry and credit accounting primitive |
+| ReputationRegistry | `0xA09094Cc126166deC8800a7Ada7a3BbDAA32B127` | Legacy/experimental reputation surface |
+| VoiceRecords | `0x32bd629fBD5096b37f1cAee011A7E481A09Ac54D` | Recording ownership/provenance records |
+| VoiceLicenseMarket | configured by `NEXT_PUBLIC_VOICE_LICENSE_MARKET_ADDRESS` | Contributor license listing/purchase execution |
 
-### $VOISSS — Access Tiers
+`$VOISSS` and `$PAPAJAMS` contracts may exist on-chain, but token-tier pricing, token-burn actions, and creator-token rewards are retired from the focused web product.
 
-| Tier | Balance | Features |
-|------|---------|----------|
-| Freemium | 0 | 1 free transform/session |
-| Basic | 10k+ | Unlimited transforms, dubbing |
-| Pro | 50k+ | Priority, advanced voices |
-| Premium | 250k+ | VIP lane, creator tools |
+### Canonical contract verification (2026-12-31)
 
-**Burn Actions:** Video Export (5k), NFT Mint (2k), White-Label (10k)
+`0x32bd629fBD5096b37f1cAee011A7E481A09Ac54D` is the canonical VoiceRecords
+deployment. It is the only candidate that implements the current 7-argument
+`saveRecording(string,string,string,bool,bool,string,uint256)` interface
+(selector `ccf9c7bc` present in deployed bytecode). Two stale deployments are
+still referenced by old local/server env files and must not be used:
 
-### $PAPAJAMS — Creator Rewards
+- `0x226f8f5de4b3688B286998355B526bcD6956b339` — older interface, was inlined
+  by previous web builds via stale `.env.local` values.
+- `0x8D792B81bEd72D7c90156Ce31bE800feDBBAaAd0` — older interface, present in
+  the Hetzner backend env.
 
-- Minimum 1M tokens to create missions
-- Mission rewards: 50% submission, 30% quality, 20% featured
-- Creator payout: 70% $PAPAJAMS, 30% $VOISSS
+All three contracts held zero recordings when checked on 2026-12-31
+(`getTotalRecordings()` = 0), so standardizing on the canonical deployment
+loses no provenance data.
 
-## Agent Registry (v2)
+`X402_PAY_TO_ADDRESS` must be a dedicated treasury recipient. It must not be
+the AgentRegistry contract: x402 `TransferWithAuthorization` payments are plain
+USDC transfers, and USDC sent to AgentRegistry that way is unallocated in the
+contract's credit accounting.
 
-**USDC credit system** with atomic lock/unlock/confirm, service tiers, x402 fallback.
+## x402 metered generation
 
-**Key Functions:** `registerAgent()`, `depositUSDC()`, `withdrawUSDC()`, `deductCredits()`, `lockCredits()`, `unlockCredits()`, `confirmDeduction()`
+The standard paid generation path is exact USDC payment on Base using x402:
 
-**Service Tiers:** None (0%), Bronze 10k+ (10% off), Silver 50k+ (25% off), Gold 250k+ (50% off)
+1. The client POSTs `/api/agents/vocalize` without payment.
+2. The server returns HTTP 402 with exact requirements.
+3. The payer signs USDC `TransferWithAuthorization` in its own wallet layer.
+4. The client retries with `X-PAYMENT`.
+5. The server verifies/settles through the configured facilitator and returns audio plus license evidence when generation succeeds.
 
-## x402 Payment System
+Pricing is the public metered rate: 1 smallest-unit USDC (0.000001 USDC) per character, with server-side request caps. Token-tier discounts and hidden hardcoded free-use allowlists are not part of this flow.
 
-**Protocol:** EIP-712 `TransferWithAuthorization` on Base USDC  
-**Cost:** ~$0.000001/character
+Required configuration:
 
-**Flow:** Request → 402 Response → Sign EIP-712 → Retry with `X-PAYMENT` → Audio URL
-
-**Setup:** Get CDP API keys at https://portal.cdp.coinbase.com, set `CDP_API_KEY_ID`, `CDP_API_KEY_SECRET`, `X402_PAY_TO_ADDRESS`
-
-**Test:**
 ```bash
-pnpm x402:debug check-env    # Verify config
-export TEST_AGENT_PRIVATE_KEY=0xKey
-pnpm x402:test               # End-to-end
+X402_PAY_TO_ADDRESS=
+CDP_API_KEY_ID=
+CDP_API_KEY_SECRET=
 ```
 
-## Voice License Marketplace
+`X402_PAY_TO_ADDRESS` should preferably be a dedicated treasury recipient. Some legacy configuration used the AgentRegistry contract as the x402 sink. Plain USDC transfers to AgentRegistry do **not** credit any agent's internal prepaid balance; they are unallocated funds recoverable by the contract owner. Treat that only as a legacy treasury sink, not a credit-deposit mechanism.
 
-**Contract:** VoiceLicenseMarket.sol (deploying to Base Mainnet)
+## AgentRegistry credits
 
-**Features:** USDC-based licensing, 70/30 revenue split (contributor/platform), exclusive and non-exclusive licenses, usage tracking, automatic royalty distribution.
+The deployed AgentRegistry contract does include credit functions such as registration, deposit, withdrawal, deduction, locking, and confirmation. That contract capability is real, but the current focused web product does not use process-memory prepaid credit balances as a production payment rail.
 
-**Key Functions:**
-- `listVoice(voiceId, price, isExclusive)` — List voice
-- `purchaseLicense(voiceId)` → licenseId — Buy with USDC
-- `hasActiveLicense(voiceId, user)` → bool — Check status
+`/api/agents/credits` is experimental process-memory state, and `/api/agents/deposit` is a local-development escape hatch only when `VOISSS_ENABLE_DEV_CREDITS=true` outside production. Do not market these as durable customer balances.
 
-**License Types:**
-| Type | Behavior | Use Case |
-|------|----------|----------|
-| Non-Exclusive | Multiple agents can license | Affordable, common |
-| Exclusive | Only one agent, auto-delists | Premium, unique identity |
+## VoiceLicenseMarket behavior and limits
 
-**Pricing:**
-| License | Price | Calls/Mo |
-|---------|-------|----------|
-| Developer | $49/mo | 10K |
-| Startup | $499/mo | 100K |
-| Enterprise | $2K+/mo | Unlimited |
+`VoiceLicenseMarket` supports contributor-controlled license listing and direct wallet purchase:
 
-**Revenue Flow:** Agent pays $49 → $34.30 to contributor (70%) → $14.70 to platform (30%)
+- `listVoice(voiceId, price, isExclusive)` creates/updates a listing;
+- `purchaseLicense(voiceId)` executes payment and records the purchaser as licensee;
+- `hasActiveLicense(voiceId, user)` checks one voice/licensee pair;
+- `delistVoice` and price updates are contributor-controlled where implemented.
 
-**Deploy:**
+At purchase time the contract splits license-payment revenue 70% contributor / 30% platform (assuming the configured fee remains 3000 bps). This is **not** automatic per-generation royalty distribution.
+
+Important limitations:
+
+- the contract does not itself prove the listing signer owns the referenced `VoiceRecords` recording;
+- the web indexer therefore cross-checks `VoiceRecords` ownership and excludes missing/private/owner-mismatched inventory;
+- the current purchase flow does not encode detailed duration, revocation, or full use-scope terms in the contract;
+- machine-readable contributor terms in recording metadata and license manifests are the current rights-evidence layer;
+- a future contract revision should enforce the recording-owner relationship and richer license terms on-chain.
+
+The supported purchase preparation endpoint is:
+
 ```bash
-pnpm deploy:marketplace          # Base Mainnet
-pnpm deploy:marketplace:sepolia  # Base Sepolia
+POST /api/marketplace/license/prepare
 ```
 
-## Mission System
+It returns exact calldata for exact-price USDC approval and `purchaseLicense(voiceId)`. The executing wallet becomes the licensee. The retired x402 `POST /api/marketplace/license` activation path did not invoke the contract and must not be treated as license proof.
 
-**Requirement:** 1M $PAPAJAMS minimum to create missions
+## VoiceRecords metadata limit
 
-**Lifecycle:** Create → Accept Submissions → Review → Distribute Rewards → Auto-Expire
+`VoiceRecords` currently has `MAX_METADATA_LENGTH = 2048` and reverts with `StringTooLong` for oversized inline metadata. The web app uses `apps/web/src/lib/recording-metadata.ts` to build compact metadata that preserves load-bearing license terms, trims editorial/verbose analysis when necessary, and throws an actionable client-side error rather than allowing an opaque chain revert.
 
-**Reward Distribution:** 50% submission ($PAPAJAMS), 30% quality ($PAPAJAMS), 20% featured ($VOISSS)
+## Contributor recording saves
 
-## Gasless Transactions
+Contributor recording saves are wallet-signed. The same persistent wallet signs the VoiceRecords provenance transaction and any optional VoiceLicenseMarket listing, so ownership, license control, dashboard queries, and future revocation management stay aligned.
 
-**Platform:** Web via Base Account SDK  
-**Flow:** User Action → Sub Account → Spender Wallet (pays gas) → Base Network
+Browser clients never receive Pinata credentials. Audio is pinned through authenticated `POST /api/ipfs/upload`, after which the wallet signs the on-chain metadata transaction. The retired server-spender gasless endpoint returns 410 because it could not preserve that ownership model.
 
-**Config:** `NEXT_PUBLIC_SPENDER_ADDRESS`, `SPENDER_PRIVATE_KEY`
+## Environment pointers
 
-## Scroll Contracts (Mobile — Development)
-
-> **Removed June 2026 (Phase 0.1, see [docs/adr/0001-starknet-cairo-removal.md](./adr/0001-starknet-cairo-removal.md)):** the `ScrollVRF` and `ScrollPrivacy` Solidity sources lived in the now-deleted `packages/contracts/` package. They are not redeployed from this monorepo; the mobile app's own README describes Scroll integration as "in progress." If you need to revive this work, see the historical `packages/contracts/src/scroll/*.sol` contents in git history.
-
-## Environment Variables
-
-### Web (Base)
-```bash
-NEXT_PUBLIC_BASE_CHAIN_ID=8453
-NEXT_PUBLIC_AGENT_REGISTRY_ADDRESS=0xBE857DB4B4bD71a8bf8f50f950eecD7dDe68b85c
-NEXT_PUBLIC_USDC_ADDRESS=0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913
-NEXT_PUBLIC_VOISSS_TOKEN_ADDRESS=0x1c3174c2aea455f1efb088e4ca4ecb4ab52d1b07
-NEXT_PUBLIC_PAPAJAMS_TOKEN_ADDRESS=0x2e9be99b199c874bd403f1b70fcaa9f11f47b96c
-```
-
-### Mobile (Scroll)
-```bash
-EXPO_PUBLIC_SCROLL_VRF_ADDRESS=0x50a0365A3BD6a3Ab4bC31544A955Ba4974Fc7208
-EXPO_PUBLIC_SCROLL_PRIVACY_ADDRESS=0x0abD2343311985Fd1e0159CE39792483b908C03a
-EXPO_PUBLIC_SCROLL_CHAIN_ID=534351
-```
-
-## Faucets
-
-- **Base Sepolia:** https://www.coinbase.com/faucets/base-ethereum-sepolia-faucet
-- **Scroll Sepolia:** https://sepolia.scroll.io/faucet
+Use `apps/web/env.example` as the canonical web template. Legacy variables for Bankr, Starknet, Firecrawl market scraping, missions/rewards, PapaJams token checks, and public/private-key `NEXT_PUBLIC` fallbacks have been removed intentionally.

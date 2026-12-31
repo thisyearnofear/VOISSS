@@ -4,8 +4,6 @@ import { BaseProvider } from "./providers";
 import Script from "next/script";
 import ScrollLife from "../components/ScrollLife";
 import Analytics from "../components/Analytics";
-import Ticker from "../components/Ticker";
-import { ReferralTracker } from "./referral-tracker";
 import "./globals.css";
 import "../styles/listening-room.css";
 import { validateX402Config } from "@/lib/x402-startup-check";
@@ -39,8 +37,8 @@ const plexMono = IBM_Plex_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "VOISSS | Enterprise Voice Licensing Marketplace for AI Agents",
-  description: "License authentic human voices for your AI agents and applications. Enterprise-grade API, blockchain-verified provenance, and instant scaling. Built on Base.",
+  title: "VOISSS | Licensed Voice Marketplace for AI Agents",
+  description: "Discover voices, inspect machine-readable rights, preview speech, and generate with cryptographic license receipts. Built for agents and developers on Base.",
   keywords: [
     "enterprise voice licensing",
     "B2B voice marketplace",
@@ -66,8 +64,8 @@ export const metadata: Metadata = {
     process.env.NEXT_PUBLIC_BASE_URL || "https://voisss.famile.xyz"
   ),
   openGraph: {
-    title: "VOISSS | Enterprise Voice Licensing Marketplace for AI Agents",
-    description: "License authentic human voices for your AI agents and applications. Enterprise-grade API, blockchain-verified provenance, and instant scaling. Built on Base.",
+    title: "VOISSS | Licensed Voice Marketplace for AI Agents",
+    description: "Discover voices, inspect machine-readable rights, preview speech, and generate with cryptographic license receipts. Built for agents and developers on Base.",
     url: process.env.NEXT_PUBLIC_BASE_URL || "https://voisss.famile.xyz",
     siteName: "VOISSS",
     locale: "en_US",
@@ -77,14 +75,14 @@ export const metadata: Metadata = {
         url: "/og-image.png",
         width: 1200,
         height: 630,
-        alt: "VOISSS - Enterprise Voice Marketplace",
+        alt: "VOISSS - Licensed Voice Marketplace",
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "VOISSS | Enterprise Voice Licensing Marketplace for AI Agents",
-    description: "License authentic human voices for your AI agents and applications. Enterprise-grade API, blockchain-verified provenance, and instant scaling. Built on Base.",
+    title: "VOISSS | Licensed Voice Marketplace for AI Agents",
+    description: "Discover voices, inspect machine-readable rights, preview speech, and generate with cryptographic license receipts. Built for agents and developers on Base.",
     images: ["/og-image.png"],
   },
   robots: {
@@ -163,9 +161,6 @@ export default function RootLayout({
       >
         <BaseProvider>
           <Analytics />
-          <ReferralTracker />
-          {/* Licensed Signal HUD: global Ticker (phosphor strip) above scroll rail */}
-          <Ticker />
           {/* One observer for every route: staged reveals for [data-reveal] plus
               the scroll progress rail. Mounted here so any page can opt in. */}
           <ScrollLife />

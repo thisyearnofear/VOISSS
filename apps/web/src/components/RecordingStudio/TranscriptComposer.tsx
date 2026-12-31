@@ -181,7 +181,6 @@ export default function TranscriptComposer(props: {
   const [, setBaselineTranscript] = useState<TimedTranscript | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const [shareLink, setShareLink] = useState<string | null>(null);
   const [carouselSlides, setCarouselSlides] = useState<Array<{
     filename: string;
     url: string;
@@ -1121,60 +1120,9 @@ export default function TranscriptComposer(props: {
           <div className="p-3 bg-[#0F0F0F] border border-[#2A2A2A] rounded-xl">
             <div className="text-sm text-white font-medium mb-2">Export</div>
             <div className="text-xs text-gray-400 mb-3">
-              These actions are wired to lightweight API stubs now, so we can
-              ship UI without bundling heavy video tooling.
+              Export renders asynchronously; completed files appear below when the render service finishes.
             </div>
             <div className="flex flex-wrap gap-2">
-              <button
-                disabled={!calibratedTranscript}
-                onClick={async () => {
-                  if (!calibratedTranscript || !template) return;
-                  setError(null);
-                  const res = await fetch("/api/transcript/share-link", {
-                    method: "POST",
-                    headers: { "content-type": "application/json" },
-                    body: JSON.stringify({
-                      transcript: calibratedTranscript,
-                      templateId: template.id,
-                      style,
-                    }),
-                    credentials: "include",
-                  });
-                  const data = await res.json();
-                  if (!res.ok) {
-                    setError(data.error || "Failed to create share link");
-                    return;
-                  }
-                  setShareLink(data.url);
-                  await navigator.clipboard.writeText(data.url);
-                  setError("Copied share link to clipboard");
-                }}
-                className="px-4 py-2 rounded-lg bg-[#2A2A2A] border border-[#3A3A3A] text-white text-sm hover:bg-[#3A3A3A] disabled:opacity-50"
-              >
-                Copy share link
-              </button>
-
-              {shareLink && (
-                <div className="w-full mt-3 p-3 rounded-xl bg-[#111111] border border-[#2A2A2A]">
-                  <div className="text-xs text-gray-400 mb-1">Share link</div>
-                  <div className="flex items-center gap-2">
-                    <input
-                      value={shareLink}
-                      readOnly
-                      className="flex-1 bg-[#0B0B0B] border border-[#2A2A2A] text-gray-200 text-xs rounded-lg px-3 py-2"
-                    />
-                    <button
-                      onClick={async () => {
-                        await navigator.clipboard.writeText(shareLink);
-                        setError("Copied share link to clipboard");
-                      }}
-                      className="px-3 py-2 rounded-lg bg-[#2A2A2A] border border-[#3A3A3A] text-white text-xs hover:bg-[#3A3A3A]"
-                    >
-                      Copy
-                    </button>
-                  </div>
-                </div>
-              )}
               <button
                 disabled={!calibratedTranscript}
                 onClick={async () => {
@@ -1183,6 +1131,7 @@ export default function TranscriptComposer(props: {
                   try {
                     const res = await fetch("/api/transcript/export", {
                       method: "POST",
+                      credentials: "include",
                       headers: { "content-type": "application/json" },
                       body: JSON.stringify({
                         kind: "mp3",
@@ -1192,7 +1141,6 @@ export default function TranscriptComposer(props: {
                           new Uint8Array(await audioBlob.arrayBuffer())
                         ),
                       }),
-                      credentials: "include",
                     });
                     const data = await res.json();
                     if (!res.ok) {
@@ -1230,6 +1178,7 @@ export default function TranscriptComposer(props: {
                   try {
                     const res = await fetch("/api/transcript/export", {
                       method: "POST",
+                      credentials: "include",
                       headers: { "content-type": "application/json" },
                       body: JSON.stringify({
                         kind: "mp4",
@@ -1291,6 +1240,7 @@ export default function TranscriptComposer(props: {
                   try {
                     const res = await fetch("/api/transcript/export", {
                       method: "POST",
+                      credentials: "include",
                       headers: { "content-type": "application/json" },
                       body: JSON.stringify({
                         kind: "carousel",

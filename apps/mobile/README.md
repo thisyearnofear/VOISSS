@@ -1,10 +1,17 @@
-# VOISSS Mobile App 📱
+# Legacy mobile prototype — not a supported VOISSS surface
+
+> **Status:** archived prototype. This Expo app documents an outdated Scroll/mobile product direction. It is not part of the focused Base/x402 voice license-evidence marketplace, is not covered by the web verification flow, may no longer compile against the consolidated shared package, and must not be used with real contributor audio or production credentials.
+>
+> Known unsafe/incomplete behavior includes client-visible IPFS credential examples, mock IPFS behavior, and fabricated transaction-hash paths. The current product uses the web contributor studio, authenticated server-side pinning, and wallet-signed Base transactions instead.
+
+
+## Historical prototype notes (unverified)
 
 > React Native mobile application for VOISSS voice recording platform, built with Expo 53 and Scroll Sepolia integration
 
 The mobile app provides a native, high-performance interface for recording, organizing, and sharing voice content on Scroll Sepolia. Designed for iOS and Android with offline-first architecture.
 
-## ✅ **CURRENT STATUS: SCROLL INTEGRATION IN PROGRESS**
+## Historical status at archival time: Scroll integration in progress
 
 - ✅ **Development Server**: Running with Expo tunnel
 - ✅ **QR Code Access**: Available for testing on physical devices
@@ -105,7 +112,7 @@ apps/mobile/
 
 ## 🔗 Scroll Sepolia Integration
 
-> **Note**: For a complete overview of blockchain usage across all VOISSS platforms, see [BLOCKCHAIN_INVENTORY.md](../../BLOCKCHAIN_INVENTORY.md).
+> **Note**: This section is historical. Scroll integration is not part of the current product; see [docs/BLOCKCHAIN.md](../../docs/BLOCKCHAIN.md) for the active chain posture.
 
 ### Smart Contracts
 

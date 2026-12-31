@@ -1,10 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getPaymentRouter } from "@voisss/shared";
+import { createVocalizePaymentRouter, devCreditsEnabled } from "@/lib/payment-router";
 
-const paymentRouter = getPaymentRouter({
-  preference: 'credits_first',
-  x402PayTo: process.env.X402_PAY_TO_ADDRESS || '',
-});
+const paymentRouter = createVocalizePaymentRouter();
 
 /**
  * POST /api/agents/vocalize/quote
@@ -24,10 +21,10 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       }, { status: 400 });
     }
 
-    if (!service || !quantity || quantity <= 0) {
+    if (service !== "voice_generation" || !quantity || quantity <= 0) {
       return NextResponse.json({
         success: false,
-        error: "Service and quantity required"
+        error: "service must be voice_generation and quantity must be a positive character count"
       }, { status: 400 });
     }
 
@@ -39,15 +36,16 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       data: {
         service: quote.service,
         quantity: quote.quantity,
+        costUnit: "atomic_usdc",
+        pricingMode: devCreditsEnabled() ? "ephemeral_dev_credits_or_x402" : "x402_only",
         baseCost: quote.baseCost.toString(),
         estimatedCost: quote.estimatedCost.toString(),
         unitCost: quote.unitCost?.toString(),
-        discountPercent: quote.discountPercent,
         availableMethods: quote.availableMethods,
         recommendedMethod: quote.recommendedMethod,
-        creditsAvailable: quote.creditsAvailable?.toString(),
-        currentTier: quote.currentTier,
-        tierCoversService: quote.tierCoversService,
+        ...(devCreditsEnabled()
+          ? { creditsAvailable: quote.creditsAvailable?.toString() }
+          : {}),
       }
     });
 

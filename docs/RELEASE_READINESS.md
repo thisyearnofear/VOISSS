@@ -1,5 +1,8 @@
 # Release Readiness Checklist
 
+> **Current status:** archived/reference-only — Historical checklist. Stripe/mobile/mission items are not current release blockers for the focused web product.
+
+
 ## Current Status
 
 ### ✅ Completed (v2026-08-26)

@@ -6,7 +6,7 @@
  * Usage:
  *   import { PaymentRouter, getQuote, formatUSDC } from '@voisss/shared/payment';
  *   
- *   const router = getPaymentRouter({ preference: 'credits_first', x402PayTo: '0x...' });
+ *   const router = getPaymentRouter({ preference: 'x402_only', x402PayTo: '0x...' });
  *   const quote = await router.getQuote(userAddress, 'voice_generation', 1000);
  *   const result = await router.process({ userAddress, service: 'voice_generation', quantity: 1000 });
  */
@@ -37,7 +37,6 @@ export {
   PARTNER_DISCOUNTS,
   PARTNER_TIER_THRESHOLDS,
   PARTNER_WHITELIST,
-  WHITELISTED_ADDRESSES,
   PaymentRequestSchema,
   PaymentQuoteSchema,
   
@@ -83,21 +82,6 @@ export {
   type PaymentRouterConfig,
 } from './PaymentRouter';
 
-// ============================================================================
-// DYNAMIC WALLET SERVICE (Agentic Wallet — Runtime track)
-// ============================================================================
-
-export {
-  DynamicWalletService,
-  getDynamicWalletService,
-  createDynamicWalletService,
-  resetDynamicWalletService,
-  isDynamicConfigured,
-  getDynamicConfigStatus,
-  type DynamicWalletServiceConfig,
-  type DynamicServerWalletMeta,
-  type DynamicSignResult,
-} from './DynamicWalletService';
 
 // ============================================================================
 // REDIS USAGE TRACKER

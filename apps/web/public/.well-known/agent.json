@@ -1,33 +1,44 @@
 {
-  "protocol": "voisss-voice-agent/1.0",
-  "name": "VOISSS Voice Agent",
+  "protocol": "voisss-rights-evidenced-voice/1.0",
+  "name": "VOISSS Voice Infrastructure",
   "agentId": "019e98c7-2d39-7374-abaf-87d44e717c3f",
   "homepage": "https://voisss.famile.xyz",
-  "description": "B2B voice licensing marketplace for AI agents. Discover licensed human voice, generate speech per-character pricing, and license voices with autonomous USDC payments (x402 / OWS multi-chain) on Base. Revenue is split 70/30 to contributors on Base mainnet.",
+  "description": "Rights-evidenced voice infrastructure for agents and developers: discover provider catalog and contributor voices, inspect machine-readable license manifests, pay for metered generation, receive generation receipts, and execute contributor license purchases through VoiceLicenseMarket on Base.",
   "capabilities": [
     {
       "id": "voice.discovery",
-      "description": "Browse licensed voices with filters and samples",
+      "description": "Browse provider catalog voices and contributor license listings with samples and rights metadata",
       "endpoint": "/api/marketplace/voices"
     },
     {
+      "id": "voice.rights_manifest",
+      "description": "Inspect the machine-readable license/provenance manifest for a voice",
+      "endpoint": "/api/licenses/manifest"
+    },
+    {
       "id": "voice.vocalize",
-      "description": "Text-to-speech in a licensed human voice (pay-per-character)",
+      "description": "Generate metered speech with resolved provider-catalog voices and receive output audio plus license evidence on paid responses",
       "endpoint": "/api/agents/vocalize"
     },
     {
-      "id": "voice.license",
-      "description": "License a voice with a single x402 USDC payment",
+      "id": "voice.license_prepare",
+      "description": "Prepare exact wallet calldata for USDC approval and VoiceLicenseMarket license purchase",
+      "endpoint": "/api/marketplace/license/prepare"
+    },
+    {
+      "id": "voice.license_verify",
+      "description": "Verify one licensee/voice license state from the live contract",
       "endpoint": "/api/marketplace/license"
     },
     {
-      "id": "mission.submit",
-      "description": "Post generated audio to public voice missions",
-      "endpoint": "/api/agents/generate-and-submit"
+      "id": "voice.license_receipt",
+      "description": "Retrieve generation license receipts binding output hash, payment evidence, rights snapshot, and x402 paymentNonce recovery",
+      "endpoint": "/api/licenses/receipts"
     }
   ],
   "webmcp": {
     "enabled": true,
+    "support": "native browser document.modelContext only; no polyfill is currently bundled",
     "tools": [
       "list_voices",
       "play_voice_sample",
@@ -37,28 +48,46 @@
     ]
   },
   "payment": {
-    "accepts": ["x402-exact", "ows-multi-chain", "prepaid-usdc-credits", "voisss-token-tiers"],
+    "accepts": [
+      "x402-exact"
+    ],
     "network": "base",
     "asset": "USDC",
-    "usdcAssetAddress": "0x833589fCD6eDbbE78Ab499b07024c4C3832d6842",
-    "payTo": "0xBE857DB4B4bD71a8bf8f50f950eecD7dDe68b85c",
-    "pricePerChar": "0.000001",
+    "usdcAssetAddress": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    "pricePerCharacterAtomicUsdc": "1",
     "moneyTransportParameters": "/.well-known/money-transport-parameters",
-    "chains": {
-      "live": ["eip155:8453", "eip155:42161", "eip155:10", "eip155:137", "eip155:1"],
-      "beta": ["solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"],
-      "quoting": ["cosmos:cosmoshub-4", "ton:mainnet", "xrpl:mainnet"]
-    }
+    "licensePurchaseExecution": "direct wallet execution against VoiceLicenseMarket",
+    "settlementSemantics": "verify before provider generation; settle only after generation and durable IPFS storage succeed; failed storage/settlement withholds output before charging",
+    "receiptRecovery": "Retain the x402 authorization nonce and query /api/licenses/receipts?paymentNonce=... if the response is lost after settlement. Idempotency-Key replay is best-effort process memory, not exactly-once."
+  },
+  "rightsEvidence": {
+    "manifestSchema": "voisss.voice-license-manifest/v1",
+    "receiptSchema": "voisss.voice-license-receipt/v1",
+    "hashAlgorithm": "sha256",
+    "canonicalization": "json-canonical-v1",
+    "importantBoundary": "Receipts and manifests are evidence artifacts, not blanket commercial licenses. Provider voices default to provider_terms and are the only public generation inventory; contributor listings are claimed until explicit license terms are machine-readable and are not automatically generation-capable."
   },
   "machineReadable": {
     "llmsTxt": "/llms.txt",
     "openapi": "/api/agents/openapi.json",
     "skillMd": "https://raw.githubusercontent.com/thisyearnofear/VOISSS/main/SKILL.md"
   },
-  "revenueSplit": {
+  "licensePurchaseSplit": {
     "contributorBps": 7000,
     "platformBps": 3000,
+    "scope": "VoiceLicenseMarket license purchases only; not automatic per-generation royalties",
     "enforcement": "smart-contract",
     "chain": "base-mainnet"
-  }
+  },
+  "retired": [
+    "missions and theme submission",
+    "engagement/referral rewards",
+    "token-tier pricing and token-burn actions",
+    "market-intelligence scraping/conversational market endpoints",
+    "Butler memory and ACP listener control in the serverless web API",
+    "x402 license activation",
+    "fiat license checkout",
+    "Stripe prepaid credit packs",
+    "process-local temporary-audio fallback and post-response IPFS retry queue"
+  ]
 }

@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { requireAuth } from '@/lib/auth';
+import { getIdentifier, getRateLimitHeaders, rateLimiters } from '@/lib/rate-limit';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60; // 60 seconds - enough for polling approach
@@ -9,6 +10,14 @@ export async function POST(req: NextRequest) {
         // Require authentication for dubbing
         const user = requireAuth(req);
         console.log(`Dubbing request from: ${user.address}`);
+
+        const rateLimitResult = await rateLimiters.voiceGeneration.check(`${user.address.toLowerCase()}:${getIdentifier(req)}`);
+        if (!rateLimitResult.success) {
+            return new Response(JSON.stringify({ error: 'Rate limit exceeded. Please try again later.' }), {
+                status: 429,
+                headers: getRateLimitHeaders(rateLimitResult),
+            });
+        }
         
         const contentType = req.headers.get('content-type') || '';
 

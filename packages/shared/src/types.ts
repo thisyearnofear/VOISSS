@@ -266,7 +266,7 @@ export type AgentReputation = z.infer<typeof AgentReputationSchema>;
 export const VoiceGenerationRequestSchema = z.object({
   text: z.string().min(1).max(5000),
   voiceId: z.string(),
-  agentAddress: z.string(),
+  agentAddress: z.string().optional(),
   maxDurationMs: z.number().min(1000).max(AUDIO_CONFIG.MAX_DURATION_MS).optional(),
   preview: z.boolean().optional(),
   // Matching archetype from /api/marketplace/voice-match — drives generation

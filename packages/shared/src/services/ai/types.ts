@@ -49,7 +49,7 @@ export interface StudioInsights {
 }
 
 export interface HumanityCertificate {
-  status: "verified-human" | "review-needed" | "uncertain";
+  status: "human-like" | "review-needed" | "uncertain";
   badge: string;
   confidence: number;
   verdict: string;

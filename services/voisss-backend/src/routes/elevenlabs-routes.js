@@ -30,7 +30,14 @@ function createElevenLabsRoutes({ transformLimiter }) {
       });
     }
 
-    res.json(await response.json());
+    const data = await response.json();
+    // Only ElevenLabs provider-catalog voices are public inventory. Voices in
+    // the shared account can include contributor clones/generated voices, and
+    // exposing those IDs would make private voice inventory enumerable.
+    if (Array.isArray(data?.voices)) {
+      data.voices = data.voices.filter((voice) => voice?.category === 'premade');
+    }
+    res.json(data);
   }));
 
   router.post('/transform', transformLimiter, uploadAudio.single('audio'), asyncHandler(async (req, res) => {

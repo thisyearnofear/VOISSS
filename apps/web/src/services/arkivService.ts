@@ -12,7 +12,7 @@ export interface VoiceInsightPayload {
 }
 
 export interface HumanityCertificatePayload {
-  status: "verified-human" | "review-needed" | "uncertain";
+  status: "human-like" | "review-needed" | "uncertain";
   badge: string;
   confidence: number;
   verdict: string;
@@ -94,7 +94,7 @@ export async function saveHumanityCertificate(
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to save humanity certificate to Arkiv");
+    throw new Error(err.error || "Failed to save human-likeness assessment to Arkiv");
   }
   return res.json();
 }

@@ -1,6 +1,8 @@
 import { NextRequest } from 'next/server';
 import { createElevenLabsProvider } from '@voisss/shared';
+import { getContributorProviderVoices, getPlatformVoices } from '@/lib/marketplace-indexer';
 import { requireAuth } from '@/lib/auth';
+import { getIdentifier, getRateLimitHeaders, rateLimiters } from '@/lib/rate-limit';
 
 export const runtime = 'nodejs';
 
@@ -9,6 +11,14 @@ export async function POST(req: NextRequest) {
     // Require authentication for AI features
     const user = requireAuth(req);
     console.log(`Transform request from: ${user.address}`);
+
+    const rateLimitResult = await rateLimiters.voiceGeneration.check(`${user.address.toLowerCase()}:${getIdentifier(req)}`);
+    if (!rateLimitResult.success) {
+      return new Response(JSON.stringify({ error: 'Rate limit exceeded. Please try again later.' }), {
+        status: 429,
+        headers: getRateLimitHeaders(rateLimitResult),
+      });
+    }
     
     const contentType = req.headers.get('content-type') || '';
     if (!contentType.includes('multipart/form-data')) {
@@ -26,6 +36,19 @@ export async function POST(req: NextRequest) {
     }
     if (!voiceId) {
       return new Response(JSON.stringify({ error: 'Missing voiceId' }), { status: 400 });
+    }
+
+    const catalog = await getPlatformVoices(req.nextUrl.origin);
+    const isProviderCatalogVoice = catalog.some((voice) => voice.contractVoiceId === voiceId);
+    const ownedVoices = isProviderCatalogVoice
+      ? []
+      : await getContributorProviderVoices(user.address, req.nextUrl.origin);
+    const isOwnedContributorVoice = ownedVoices.some((voice) => voice.voiceId === voiceId);
+    if (!isProviderCatalogVoice && !isOwnedContributorVoice) {
+      return new Response(JSON.stringify({
+        error: 'Voice is not available for transformation through VOISSS',
+        rightsStatus: 'generation_not_enabled',
+      }), { status: 403 });
     }
 
     const provider = createElevenLabsProvider();

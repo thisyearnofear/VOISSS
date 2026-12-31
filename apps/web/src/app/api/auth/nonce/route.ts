@@ -7,8 +7,10 @@ import { generateNonce } from '@/lib/auth';
  */
 export async function POST() {
   try {
-    // Generate simple nonce (not sealed since Base Account handles auth)
-    const nonce = crypto.randomUUID().replace(/-/g, '');
+    // Return a short-lived server-sealed nonce. Verification must not accept
+    // arbitrary caller-chosen nonce strings, because that would make captured
+    // signatures replayable.
+    const nonce = generateNonce();
 
     return NextResponse.json({ nonce });
   } catch (error) {

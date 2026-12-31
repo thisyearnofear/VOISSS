@@ -8,7 +8,6 @@
 
 // Core types (safe - no Node.js dependencies)
 export * from './types';
-export * from './types/socialfi';
 export type { Recording, VoiceRecording, Tag, MissionContext } from './types';
 export * from './types/audio';
 
@@ -28,9 +27,7 @@ export * from './utils/session';
 
 // Services that don't require Node.js dependencies
 export * from './services/ipfs-service';
-export * from './services/mission-service';
 export * from './services/database-service';
-export * from './services/persistent-mission-service';
 
 // Audio services (safe - client-side only)
 export * from './services/audio/ai/elevenlabs-service';

@@ -1,12 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useAccount, usePublicClient } from "wagmi";
 import { Pause, Play } from "lucide-react";
 import { useVoiceMarketplace } from "@/hooks/useVoiceMarketplace";
-import { DismissibleRuntimeTracks } from "@/components/payment/RuntimePaymentChips";
-import { DashboardBalanceStrip } from "@/components/payment/DashboardBalanceChips";
 import {
   useListeningPlayback,
   useListeningRoom,
@@ -96,16 +94,9 @@ function DashboardContent() {
   const [lastTxHash, setLastTxHash] = useState<string | null>(null);
   const [listings, setListings] = useState<DashboardListing[]>([]);
   const [draftPrices, setDraftPrices] = useState<Record<string, string>>({});
+  const [copiedVoiceId, setCopiedVoiceId] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (isConnected && address) {
-      void fetchDashboardData(address);
-    } else {
-      setListings([]);
-    }
-  }, [isConnected, address]);
-
-  const fetchDashboardData = async (contributor: string) => {
+  const fetchDashboardData = useCallback(async (contributor: string) => {
     try {
       setIsLoading(true);
       setError(null);
@@ -141,7 +132,26 @@ function DashboardContent() {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    if (isConnected && address) {
+      void fetchDashboardData(address);
+    } else {
+      setListings([]);
+    }
+  }, [isConnected, address, fetchDashboardData]);
+
+
+  const copyListingLink = useCallback(async (voiceId: string) => {
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}/marketplace/voices/${encodeURIComponent(voiceId)}`);
+      setCopiedVoiceId(voiceId);
+      window.setTimeout(() => setCopiedVoiceId((current) => (current === voiceId ? null : current)), 2000);
+    } catch {
+      setError('Could not copy the public listing link.');
+    }
+  }, []);
 
   const handleDelist = async (voiceId: string) => {
     if (!address) {
@@ -170,9 +180,12 @@ function DashboardContent() {
         throw new Error("Public client unavailable for receipt tracking.");
       }
 
-      await publicClient.waitForTransactionReceipt({
+      const receipt = await publicClient.waitForTransactionReceipt({
         hash: txHash,
       });
+      if (receipt.status !== 'success') {
+        throw new Error('Delist transaction reverted on Base.');
+      }
 
       setListings((current) =>
         current.filter((listing) => listing.contractVoiceId !== voiceId)
@@ -204,7 +217,7 @@ function DashboardContent() {
     }
 
     const previousListings = listings;
-    const nextPriceWei = Math.round(parsed * 1_000_000).toString();
+    const nextPriceAtomic = Math.round(parsed * 1_000_000).toString();
 
     setError(null);
     setStatusMessage("Submitting price update...");
@@ -212,7 +225,7 @@ function DashboardContent() {
     setListings((current) =>
       current.map((listing) =>
         listing.contractVoiceId === voiceId
-          ? { ...listing, price: nextPriceWei }
+          ? { ...listing, price: nextPriceAtomic }
           : listing
       )
     );
@@ -222,7 +235,10 @@ function DashboardContent() {
       setLastTxHash(txHash);
       setStatusMessage("Price update submitted. Waiting for Base confirmation...");
 
-      await publicClient.waitForTransactionReceipt({ hash: txHash });
+      const receipt = await publicClient.waitForTransactionReceipt({ hash: txHash });
+      if (receipt.status !== 'success') {
+        throw new Error('Price update transaction reverted on Base.');
+      }
 
       setStatusMessage("Listing price updated.");
       await fetchDashboardData(address);
@@ -264,7 +280,7 @@ function DashboardContent() {
       totalSales,
       totalViews,
       totalUsage,
-      pending: totalRevenue * 0.3,
+      estimatedContributorShare: totalRevenue * 0.7,
     };
   }, [listings]);
 
@@ -345,12 +361,13 @@ function DashboardContent() {
 
         <Notice style={{ marginBottom: "1.5rem" }}>
           <p style={{ margin: 0, fontWeight: 600, color: "var(--lr-ink)" }}>
-            Contract upgrade active: repricing and relisting are now supported.
+            License metrics are estimates, not accounting statements.
           </p>
           <p style={{ margin: "0.25rem 0 0" }}>
-            Active listings can now be repriced onchain, and delisted voice IDs
-            can be listed again by the same contributor after redeploying the
-            updated contract.
+            Sales counts come from marketplace indexing; gross volume uses the
+            current price and can differ from historical purchase amounts after
+            repricing. Repricing depends on the deployed VoiceLicenseMarket
+            contract version.
           </p>
         </Notice>
 
@@ -364,7 +381,7 @@ function DashboardContent() {
         >
           <div className="lr-card">
             <div className="lr-label" style={{ marginBottom: "0.25rem" }}>
-              Total earnings
+              Gross license volume
             </div>
             <div
               style={{
@@ -376,7 +393,7 @@ function DashboardContent() {
               ${metrics.totalRevenue.toFixed(2)}
             </div>
             <p className="lr-quiet" style={{ margin: "0.25rem 0 0" }}>
-              Listed price × completed licenses
+              Current listing price × completed sales (estimate)
             </p>
           </div>
           <div className="lr-card">
@@ -398,7 +415,7 @@ function DashboardContent() {
           </div>
           <div className="lr-card">
             <div className="lr-label" style={{ marginBottom: "0.25rem" }}>
-              Pending balance
+              Contributor share estimate
             </div>
             <div
               style={{
@@ -407,39 +424,13 @@ function DashboardContent() {
                 fontWeight: 800,
               }}
             >
-              ${metrics.pending.toFixed(2)}
+              ${metrics.estimatedContributorShare.toFixed(2)}
             </div>
             <p className="lr-quiet" style={{ margin: "0.25rem 0 0" }}>
-              Placeholder until payout accounting is added
+              70% of license purchases; paid at purchase time, not pending
             </p>
           </div>
         </div>
-
-        {/* Tier 1 — balances and payment rails stay available but quiet. */}
-        <Disclosure
-          title="Balances & payment rails"
-          variant="section"
-          id="payments"
-          style={{ marginTop: "var(--lr-space-xl)" }}
-        >
-          <div
-            className="lr-legacy-inset"
-            style={{ display: "grid", gap: "1rem" }}
-          >
-            <DashboardBalanceStrip
-              agentRegistryAddress={
-                (process.env.NEXT_PUBLIC_AGENT_REGISTRY_CONTRACT as string) ||
-                "0xBE857DB4B4bD71a8bf8f50f950eecD7dDe68b85c"
-              }
-            />
-            <DismissibleRuntimeTracks
-              agentAddress={address ?? undefined}
-              bankrCompact
-              dynamicCompact
-              storageKey="voisss_runtime_dashboard"
-            />
-          </div>
-        </Disclosure>
 
         {/* Tier 0 — the listings themselves. */}
         <section style={{ marginTop: "var(--lr-space-xl)" }}>
@@ -570,7 +561,7 @@ function DashboardContent() {
                             className="lr-quiet"
                             style={{ margin: 0, fontSize: "0.75rem" }}
                           >
-                            Uses
+                            Reported uses
                           </div>
                         </div>
                       </div>
@@ -583,6 +574,16 @@ function DashboardContent() {
                           gap: "0.5rem",
                         }}
                       >
+                        <Link
+                          href={`/marketplace/voices/${encodeURIComponent(listing.contractVoiceId)}`}
+                          className="lr-btn lr-btn-ghost"
+                          style={{ padding: "0.45rem 0.75rem", fontSize: "0.75rem" }}
+                        >
+                          View
+                        </Link>
+                        <Chip onClick={() => void copyListingLink(listing.contractVoiceId)}>
+                          {copiedVoiceId === listing.contractVoiceId ? "Copied" : "Copy link"}
+                        </Chip>
                         <label
                           htmlFor={`reprice-${listing.contractVoiceId}`}
                           className="lr-label"
@@ -648,11 +649,7 @@ function DashboardContent() {
               <dd>{metrics.totalSales}</dd>
             </div>
             <div>
-              <dt>Active licenses</dt>
-              <dd>{metrics.totalSales}</dd>
-            </div>
-            <div>
-              <dt>Total usage</dt>
+              <dt>Total reported usage events</dt>
               <dd>{metrics.totalUsage}</dd>
             </div>
           </dl>

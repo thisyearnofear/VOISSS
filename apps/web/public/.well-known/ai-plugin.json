@@ -1,9 +1,9 @@
 {
   "schema_version": "v1",
-  "name_for_human": "VOISSS Voice Platform",
+  "name_for_human": "VOISSS Voice Infrastructure",
   "name_for_model": "voisss",
-  "description_for_human": "Decentralized AI-powered voice recording platform. Create, transform, and share voice notes on-chain.",
-  "description_for_model": "VOISSS is a decentralized voice platform on Base blockchain. Use this plugin to: 1) Generate AI voices from text using ElevenLabs, 2) Browse available voice themes/missions for recording, 3) Submit voice recordings to themed missions, 4) Check platform stats and agent credits. Supports x402 micropayments, prepaid credits, and token-gated tiers. All recordings are stored on IPFS with on-chain provenance.",
+  "description_for_human": "Rights-evidenced voice discovery, generation, and licensing for agents and developers.",
+  "description_for_model": "Use VOISSS to: 1) browse provider catalog voices and contributor license listings, 2) inspect machine-readable license manifests before relying on rights, 3) generate metered speech with x402 USDC payment and license receipts, 4) prepare exact wallet transactions for contributor license purchases on VoiceLicenseMarket, and 5) verify on-chain license state. Do not treat receipts or provider catalog access as blanket commercial licenses. Missions, engagement/referral rewards, token-tier pricing endpoints, market-intelligence scraping, conversational voice-assistant/tool endpoints, public prepaid-credit endpoints, fiat license checkout, x402 license activation, and Stripe credit packs are retired. Paid generation is verified before upstream generation and settled only after generation plus durable IPFS storage succeed; retain the x402 authorization nonce for receipt recovery through paymentNonce.",
   "auth": {
     "type": "none"
   },
@@ -13,32 +13,32 @@
   },
   "logo_url": "https://voisss.famile.xyz/logo.png",
   "contact_email": "hello@voisss.xyz",
-  "legal_info_url": "https://voisss.famile.xyz/terms",
+  "legal_info_url": "https://voisss.famile.xyz/privacy",
   "endpoints": {
+    "voices": {
+      "url": "/api/marketplace/voices",
+      "method": "GET",
+      "description": "Browse voice inventory and license-manifest links"
+    },
     "vocalize": {
       "url": "/api/agents/vocalize",
       "method": "POST",
-      "description": "Generate AI voice audio from text"
+      "description": "Generate speech; preview:true returns audio/mpeg, paid calls return JSON with license evidence"
     },
-    "themes": {
-      "url": "/api/agents/themes",
+    "manifest": {
+      "url": "/api/licenses/manifest",
       "method": "GET",
-      "description": "List available voice themes/missions"
+      "description": "Inspect machine-readable voice rights/provenance manifest"
     },
-    "submit": {
-      "url": "/api/agents/submit",
+    "license_prepare": {
+      "url": "/api/marketplace/license/prepare",
       "method": "POST",
-      "description": "Submit a voice recording to a theme"
+      "description": "Prepare exact wallet transactions for contributor license purchase"
     },
-    "register": {
-      "url": "/api/agents/register",
-      "method": "POST",
-      "description": "Register an agent for API access"
-    },
-    "stats": {
-      "url": "/api/tools/platform-stats",
+    "receipts": {
+      "url": "/api/licenses/receipts",
       "method": "GET",
-      "description": "Get platform statistics"
+      "description": "Retrieve generation license receipts by receiptId, paymentNonce, licenseeAddress, or voiceId"
     }
   }
 }

@@ -19,11 +19,9 @@ describe('previewRequestBody', () => {
     expect(previewRequestBody('x', { id: 'v1' }).voiceId).toBe('v1');
   });
 
-  it('uses the shared demo agent address and omits archetype unless given', () => {
+  it('omits a caller-supplied agent address and omits archetype unless given', () => {
     const body = previewRequestBody('x', { id: 'v1' });
-    expect(body.agentAddress).toBe(
-      '0xDEMO0000000000000000000000000000000000001'
-    );
+    expect('agentAddress' in body).toBe(false);
     expect('archetype' in body).toBe(false);
     expect(previewRequestBody('x', { id: 'v1' }, 'narrator').archetype).toBe(
       'narrator'

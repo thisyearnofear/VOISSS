@@ -102,13 +102,21 @@ export function VoiceAuditionRow({
       </div>
       <div className="lr-vrow-actions">
         {actions}
-        {showUse && (
+        {showUse && voice.source === "platform" && (
           <Link
             className="lr-use"
             href={workspaceHref(voice.id, draft.brief)}
             onClick={handleUse}
           >
             Use voice
+          </Link>
+        )}
+        {showUse && voice.source !== "platform" && (
+          <Link
+            className="lr-use"
+            href={`/marketplace/voices/${encodeURIComponent(voice.id)}`}
+          >
+            License details
           </Link>
         )}
       </div>

@@ -36,14 +36,14 @@ const TRACKS = [
   {
     id: "01",
     title: "Agentic Storefronts",
-    description: "AI agents that run real businesses end-to-end. Our marketplace allows agents with OWS wallets to license voices and pay royalties autonomously via x402.",
+    description: "AI agents can inspect voice rights, pay for metered generation, and prepare contributor license transactions. License purchases are explicit on-chain events; generation payments are not automatic contributor royalties.",
     icon: Globe,
     color: "blue",
   },
   {
     id: "02",
-    title: "Agent Spend Governance",
-    description: "Give agents wallets, not blank checks. OWS policy engines enforce spending limits on voice synthesis and licensing calls — no subscriptions, no surprises.",
+    title: "Explicit Payment Boundaries",
+    description: "Generation uses exact x402 payment requirements signed by the payer wallet. VOISSS does not custody agent spending authority or treat server-held keys as a substitute for payer control.",
     icon: Lock,
     color: "purple",
   },
@@ -56,8 +56,8 @@ const TRACKS = [
   },
   {
     id: "04",
-    title: "Multi-Agent Systems",
-    description: "Orchestrator agents can spawn sub-agents, each with a scoped budget and API key for voice tasks. Coordinate and trade voice assets programmatically.",
+    title: "Rights Evidence",
+    description: "Manifests and receipts expose what is verified, claimed, unverified, or unknown so downstream agents can make rights-aware decisions instead of inferring permission from generation access.",
     icon: ShieldCheck,
     color: "green",
   },
@@ -108,8 +108,8 @@ export default function ProtocolIntegrationsSection() {
             Built for the <span className="text-blue-500">Autonomous Economy</span>
           </h2>
           <p className="text-gray-400 max-w-2xl mx-auto text-lg">
-            VOISSS integrates with Open Wallet Standard (OWS) and x402 so AI agents can license,
-            pay for, and manage voice assets without a human in the loop.
+            VOISSS exposes machine-readable voice inventory, exact x402 payment requirements,
+            and contributor-license transaction preparation for agents and developers.
           </p>
         </div>
 

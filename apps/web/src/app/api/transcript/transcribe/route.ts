@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { TimedTranscriptSchema } from '@voisss/shared/types/transcript';
+import { requireAuth } from '@/lib/auth';
+import { getIdentifier, getRateLimitHeaders, rateLimiters } from '@/lib/rate-limit';
 
 export const runtime = 'nodejs';
 
@@ -20,6 +22,16 @@ const MAX_AUDIO_SIZE_BYTES = MAX_AUDIO_SIZE_MB * 1024 * 1024;
  */
 export async function POST(req: NextRequest) {
   try {
+    requireAuth(req);
+
+    const rateLimitResult = await rateLimiters.voiceGeneration.check(getIdentifier(req));
+    if (!rateLimitResult.success) {
+      return NextResponse.json(
+        { error: 'Rate limit exceeded. Please try again later.' },
+        { status: 429, headers: getRateLimitHeaders(rateLimitResult) }
+      );
+    }
+
     const contentType = req.headers.get('content-type') || '';
     if (!contentType.includes('multipart/form-data')) {
       return NextResponse.json({ error: 'Expected multipart/form-data' }, { status: 400 });
@@ -81,6 +93,9 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ ok: true, transcript: validated });
   } catch (err: any) {
+    if (err?.message === 'No authentication token' || err?.message === 'Invalid or expired session') {
+      return NextResponse.json({ error: 'Please sign in before transcribing contributor audio' }, { status: 401 });
+    }
     return NextResponse.json({ error: err?.message || 'Transcription failed' }, { status: 500 });
   }
 }

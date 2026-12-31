@@ -9,6 +9,8 @@
  */
 
 import { NextRequest } from "next/server";
+import { requireAuth } from "@/lib/auth";
+import { getIdentifier, getRateLimitHeaders, rateLimiters } from "@/lib/rate-limit";
 import {
   generateStudioAnalysisWithPipeline,
   type PipelineAnalysisResult,
@@ -18,7 +20,26 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+const MAX_AUDIO_BYTES = 15 * 1024 * 1024;
+
 export async function POST(req: NextRequest): Promise<Response> {
+  try {
+    requireAuth(req);
+  } catch {
+    return Response.json(
+      { error: "Please sign in before analyzing contributor audio" },
+      { status: 401 }
+    );
+  }
+
+  const rateLimitResult = await rateLimiters.voiceGeneration.check(getIdentifier(req));
+  if (!rateLimitResult.success) {
+    return Response.json(
+      { error: "Rate limit exceeded. Please try again later." },
+      { status: 429, headers: getRateLimitHeaders(rateLimitResult) }
+    );
+  }
+
   let formData: FormData;
   try {
     formData = await req.formData();
@@ -33,6 +54,19 @@ export async function POST(req: NextRequest): Promise<Response> {
   if (!file || !(file instanceof File)) {
     return Response.json(
       { error: "Missing or invalid 'file' field" },
+      { status: 400 }
+    );
+  }
+
+  if (file.size <= 0 || file.size > MAX_AUDIO_BYTES) {
+    return Response.json(
+      { error: "Audio file must be non-empty and no larger than 15 MB" },
+      { status: 413 }
+    );
+  }
+  if (file.type && !file.type.startsWith("audio/")) {
+    return Response.json(
+      { error: "Only audio uploads are supported" },
       { status: 400 }
     );
   }

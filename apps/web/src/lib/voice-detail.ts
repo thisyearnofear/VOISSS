@@ -10,19 +10,16 @@ export function voiceDisplayName(voice: MarketplaceVoice): string {
   return voice.metadata?.title || voice.id;
 }
 
-/** Catalog price is micro-USDC per month — render as dollars. */
-export function formatMonthlyPriceUsdc(price: string): string {
+/** Contributor listing price is micro-USDC for a one-time license — render as dollars. */
+export function formatLicensePriceUsdc(price: string): string {
   const micro = Number.parseInt(price, 10);
   if (!Number.isFinite(micro) || micro < 0) return "0.00";
   return (micro / 1_000_000).toFixed(2);
 }
 
-/** Per-character rate derived from the monthly micro-USDC price. */
-export function formatPerCharacterRate(price: string): string {
-  const micro = Number.parseInt(price, 10);
-  if (!Number.isFinite(micro) || micro < 0) return "0.0000000";
-  if (micro === 1) return "0.000001";
-  return (micro / 10_000_000).toFixed(7);
+/** Flat metered generation rate exposed by /api/agents/vocalize. */
+export function formatGenerationRateUsdc(): string {
+  return "0.000001";
 }
 
 export function isEvmAddress(value: string): boolean {
@@ -46,18 +43,29 @@ export function voiceSpecRows(voice: MarketplaceVoice): VoiceSpecRow[] {
   if (voice.voiceProfile?.pitch) {
     rows.push({ label: "Pitch", value: voice.voiceProfile.pitch });
   }
-  rows.push({
-    label: "License",
-    value: voice.licenseType === "exclusive" ? "Exclusive" : "Non-exclusive",
-  });
-  rows.push({
-    label: "Monthly",
-    value: `$${formatMonthlyPriceUsdc(voice.price)}/mo`,
-  });
-  rows.push({
-    label: "Per character",
-    value: `$${formatPerCharacterRate(voice.price)}`,
-  });
+  if (voice.source === "platform") {
+    rows.push({
+      label: "Rights basis",
+      value: "Provider terms — inspect manifest before commercial use",
+    });
+    rows.push({
+      label: "Generation",
+      value: `$${formatGenerationRateUsdc()} per character, metered separately`,
+    });
+  } else {
+    rows.push({
+      label: "License",
+      value: voice.licenseType === "exclusive" ? "Exclusive contributor license" : "Non-exclusive contributor license",
+    });
+    rows.push({
+      label: "License price",
+      value: `$${formatLicensePriceUsdc(voice.price)} one-time`,
+    });
+    rows.push({
+      label: "Generation",
+      value: "Depends on the generation backend/voice identity attached to the listing; inspect the manifest",
+    });
+  }
   return rows;
 }
 
@@ -69,18 +77,19 @@ export const DEMO_VOICES: Record<string, MarketplaceVoice> = {
     id: "demo-rachel",
     contractVoiceId: "21m00Tcm4TlvDq8ikWAM",
     contributorAddress: "0xDEMO",
-    price: "1",
+    price: "0",
     licenseType: "non-exclusive",
     voiceProfile: { tone: "Rachel", language: "en-US", accent: "American" },
     metadata: { title: "Rachel" },
-    stats: { views: 100, purchases: 50, usageCount: 1000 },
+    stats: { views: 0, purchases: 0, usageCount: 0 },
     status: "approved",
+    source: "platform",
     trust: {
       badge: "Demo voice",
       status: "provenance",
       source: "catalog",
       details:
-        "Demo catalog voice. Audition it with your own script below; licensing terms are shown for illustration.",
+        "Demo provider catalog voice. Audition it with your own script below; inspect the license manifest before commercial use.",
     },
     provenance: { source: "catalog" },
   },
@@ -88,18 +97,19 @@ export const DEMO_VOICES: Record<string, MarketplaceVoice> = {
     id: "demo-antoni",
     contractVoiceId: "ErXwobaYiN019PkySvjV",
     contributorAddress: "0xDEMO",
-    price: "1",
+    price: "0",
     licenseType: "non-exclusive",
     voiceProfile: { tone: "Antoni", language: "en-US", accent: "American" },
     metadata: { title: "Antoni" },
-    stats: { views: 100, purchases: 50, usageCount: 1000 },
+    stats: { views: 0, purchases: 0, usageCount: 0 },
     status: "approved",
+    source: "platform",
     trust: {
       badge: "Demo voice",
       status: "provenance",
       source: "catalog",
       details:
-        "Demo catalog voice. Audition it with your own script below; licensing terms are shown for illustration.",
+        "Demo provider catalog voice. Audition it with your own script below; inspect the license manifest before commercial use.",
     },
     provenance: { source: "catalog" },
   },
@@ -107,18 +117,19 @@ export const DEMO_VOICES: Record<string, MarketplaceVoice> = {
     id: "demo-bella",
     contractVoiceId: "EXAVITQu4vr4xnSDxMaL",
     contributorAddress: "0xDEMO",
-    price: "1",
+    price: "0",
     licenseType: "non-exclusive",
     voiceProfile: { tone: "Bella", language: "en-US", accent: "American" },
     metadata: { title: "Bella" },
-    stats: { views: 100, purchases: 50, usageCount: 1000 },
+    stats: { views: 0, purchases: 0, usageCount: 0 },
     status: "approved",
+    source: "platform",
     trust: {
       badge: "Demo voice",
       status: "provenance",
       source: "catalog",
       details:
-        "Demo catalog voice. Audition it with your own script below; licensing terms are shown for illustration.",
+        "Demo provider catalog voice. Audition it with your own script below; inspect the license manifest before commercial use.",
     },
     provenance: { source: "catalog" },
   },

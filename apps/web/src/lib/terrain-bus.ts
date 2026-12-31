@@ -6,7 +6,8 @@
  *
  *   setVoiceEnergy(0..1)  → continuous swell while a licensed voice speaks
  *   pulseVoice('lift')    → a voice started (field rises)
- *   pulseVoice('settle')  → an agent paid (70/30 split sweeps the field)
+ *   pulseVoice('settle')   → a paid license purchase completed
+ *   pulseVoice('generate') → a free preview generation completed
  *
  * Why a bus instead of Web Audio analysis: routing playback through
  * MediaElementSource silences cross-origin audio (IPFS gateways) and would
@@ -18,14 +19,14 @@
  * and subscribes only for discrete pulses. Module-level, SSR-safe.
  */
 
-export type VoicePulse = "lift" | "settle";
+export type VoicePulse = "lift" | "settle" | "generate";
 
 type PulseListener = (pulse: VoicePulse) => void;
 
 let energy = 0;
 let lastAt = 0;
 const listeners = new Set<PulseListener>();
-let settleSplit = 0.7; // 0..1 — the draggable 70/30, read by VoiceTerrain every frame
+let settleSplit = 0.7; // 0..1 — visual split control read by VoiceTerrain every frame
 
 /** Publishes 0..1 voice energy. Values decay if the caller stops reporting. */
 export function setVoiceEnergy(level: number) {

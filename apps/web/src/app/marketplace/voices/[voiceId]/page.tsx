@@ -4,7 +4,7 @@ import type { MarketplaceVoice } from "@/lib/marketplace-indexer";
 import { getPageMetadata } from "@/lib/page-metadata";
 import {
   DEMO_VOICES,
-  formatMonthlyPriceUsdc,
+  formatLicensePriceUsdc,
   voiceDisplayName,
 } from "@/lib/voice-detail";
 import { VoiceListeningRoom } from "@/components/listening/VoiceListeningRoom";
@@ -38,11 +38,13 @@ export async function generateMetadata({
   params,
 }: VoiceDetailPageProps): Promise<Metadata> {
   const { voiceId } = await params;
-  const voice = DEMO_VOICES[voiceId] || null;
+  const voice = (await fetchVoice(voiceId)) || DEMO_VOICES[voiceId] || null;
   const name = voice ? voiceDisplayName(voice) : "Voice";
   const language = voice?.voiceProfile?.language || "English";
-  const title = `${name} Voice — Licensed for AI Agents | VOISSS`;
-  const description = `License the ${name} AI voice (${language}). Enterprise-grade API, blockchain-verified provenance. ${voice?.licenseType} licensing on Base.`;
+  const title = `${name} Voice — License evidence and generation | VOISSS`;
+  const description = voice?.source === "platform"
+    ? `Preview the ${name} voice (${language}), inspect provider-rights metadata, and generate through the metered VOISSS API.`
+    : `Inspect the ${name} voice listing (${language}), machine-readable rights evidence, contributor provenance, and on-chain license purchase path on Base.`;
 
   return {
     title,
@@ -79,40 +81,52 @@ export default async function VoiceDetailPage({ params }: VoiceDetailPageProps) 
   const language = displayVoice.voiceProfile?.language || "English";
   const accent = displayVoice.voiceProfile?.accent || "Neutral";
 
-  // Structured data for SEO
-  const structuredData = {
+  // Structured data for SEO. Do not invent ratings or imply that provider
+  // catalog voices are contributor-licensed inventory.
+  const structuredData: Record<string, unknown> = {
     "@context": "https://schema.org",
     "@type": "Product",
-    name: `${name} AI Voice`,
-    description: `Licensed ${name} voice (${language}, ${accent}) for AI agents. Enterprise-grade API with blockchain-verified provenance.`,
+    name: `${name} voice`,
+    description:
+      displayVoice.source === "platform"
+        ? `${name} provider catalog voice (${language}, ${accent}) with metered generation and machine-readable license evidence.`
+        : `${name} contributor voice listing (${language}, ${accent}) with on-chain provenance and machine-readable license evidence.`,
     brand: { "@type": "Brand", name: "VOISSS" },
-    offers: {
-      "@type": "Offer",
-      price: formatMonthlyPriceUsdc(displayVoice.price),
-      priceCurrency: "USD",
-      availability: "https://schema.org/InStock",
-      url: `/marketplace/voices/${voiceId}`,
-      seller: {
-        "@type": "Organization",
-        name: "VOISSS",
-      },
-    },
-    aggregateRating: {
-      "@type": "AggregateRating",
-      ratingValue: displayVoice.reputation?.trustScore?.toString() || "85",
-      reviewCount: displayVoice.stats?.purchases?.toString() || "0",
-      bestRating: "100",
-    },
     additionalProperty: [
       { "@type": "PropertyValue", name: "Language", value: language },
       { "@type": "PropertyValue", name: "Accent", value: accent },
       {
         "@type": "PropertyValue",
-        name: "License",
-        value: displayVoice.licenseType,
+        name: "Rights basis",
+        value: displayVoice.source === "platform" ? "provider terms" : `${displayVoice.licenseType} contributor license`,
       },
     ],
   };
+
+  let priceAtomic = 0n;
+  try {
+    priceAtomic = BigInt(displayVoice.price || "0");
+  } catch {
+    priceAtomic = 0n;
+  }
+
+  if (displayVoice.source !== "platform" && priceAtomic > 0n) {
+    structuredData.offers = {
+      "@type": "Offer",
+      price: formatLicensePriceUsdc(displayVoice.price),
+      priceCurrency: "USD",
+      availability: "https://schema.org/InStock",
+      url: `/marketplace/voices/${voiceId}`,
+      seller: {
+        "@type": "Organization",
+        name: "Voice contributor",
+        identifier: displayVoice.contributorAddress,
+      },
+    };
+  }
+
+  // A trust/provenance score is not a user review rating. Do not emit
+  // schema.org aggregateRating unless real review evidence exists.
 
   return (
     <>

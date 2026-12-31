@@ -177,7 +177,7 @@ export default function HomePipelineScrub() {
               </div>
 
               <p className="mt-5 font-mono text-[11px] text-white/30">
-                Scroll to scrub · <Link href="/benchmarks" className="text-white/50 hover:text-white underline decoration-white/20 underline-offset-4">measured vs GPT-4o-mini →</Link>
+                Scroll to scrub · production matching uses one auditable rubric path
               </p>
             </div>
 
@@ -270,8 +270,8 @@ export default function HomePipelineScrub() {
 
           {/* bottom mono rule */}
           <div className="mt-6 flex flex-wrap items-center gap-2 font-mono text-[11px] text-white/25">
-            <span className="voisss-phosphor text-[11px]">70/30</span>
-            <span>on-chain split · platformFeeBps 3000 ·</span>
+            <span className="voisss-phosphor text-[11px]">rights evidence</span>
+            <span>manifests · receipts · license state ·</span>
             <span className="hidden sm:inline">rubric v{rubric.version} · cites Rodero 2022 · Belin 2017 · Klofstad 2012</span>
             <Link href="/developers" className="ml-auto inline-flex items-center gap-1 text-white/40 hover:text-white">
               API <span className="hidden sm:inline">· POST /api/agents/vocalize</span> <ArrowRight className="h-3 w-3" />

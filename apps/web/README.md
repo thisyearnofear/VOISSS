@@ -1,103 +1,63 @@
-# VOISSS Web App 🌐
+# VOISSS Web App
 
-> Next.js-based decentralized AI voice protocol on Base
+The focused VOISSS product: rights-evidenced voice infrastructure for agents, developers, and contributors.
 
-VOISSS is a cutting-edge platform for transforming, securing, and insights-driven vocal management. It leverages **Google Gemini 3.0** for intelligence and **ElevenLabs** for vocal synthesis, all anchored on the **Base** blockchain for decentralized provenance.
+## Surfaces
 
-## ✅ **CURRENT STATUS: PRODUCTION READY**
+- `/marketplace` — discover provider generation voices and contributor license inventory
+- `/generate` — limited free browser previews for provider catalog voices
+- `/sell` — contributor recording, attestation, and license-listing preparation
+- `/developers` — x402 generation API, license manifests, and receipts
 
-- ✅ **Gemini 3.0 Integration**: Frontier intelligence for insights and agentic commands.
-- ✅ **ElevenLabs Conversational AI**: Official WebSocket SDK integration for low-latency voice chat.
-- ✅ **ElevenLabs Synthesis**: High-fidelity voice morphing and multi-lang dubbing.
-- ✅ **Base Blockchain**: Secure, on-chain indexing of vocal artifacts.
-- ✅ **Gasless Experience**: Zero-friction saves via smart account infrastructure.
-- ✅ **Responsive Design**: Premium UI built with Next.js 14 and Tailwind CSS.
+## Development
 
-## 🚀 Quick Start
-
-### Prerequisites
-
-- Node.js 18+
-- pnpm 8+ (installed from root)
-
-### Development Setup
-
-1. **From the project root**, install all dependencies:
-   ```bash
-   pnpm install
-   ```
-
-2. **Set up environment variables**:
-   ```bash
-   cd apps/web
-   cp env.example .env.local
-   ```
-   Edit `.env.local`:
-   - `GEMINI_API_KEY`: For insights.
-   - `ELEVENLABS_API_KEY`: For voice transformation.
-   - `NEXT_PUBLIC_ELEVENLABS_AGENT_ID`: (Optional) For official low-latency Conversational AI.
-
-3. **Start development server**:
-   ```bash
-   pnpm dev
-   ```
-   Open [http://localhost:4445](http://localhost:4445) in your browser.
-
-## 🛠 Tech Stack
-
-- **Framework**: Next.js 14 (App Router)
-- **AI Brain**: Google Gemini 3.0 Flash
-- **Voice Engine**: ElevenLabs (Mulitlingual v2 + Conversational AI WebSocket)
-- **Blockchain**: Base (L2)
-- **Styling**: Tailwind CSS
-- **State**: React Context + Zustand
-- **Web3 Tools**: Viem + Wagmi + Base Account SDK
-- **Route registry**: `packages/shared/src/api/routes.ts` (single source of truth for all 84 endpoints; `pnpm run check:routes` validates the filesystem matches)
-
-## ✨ Key Features
-
-### 🎙️ Intelligent Voice Assistant
-Talk to VOISSS using your voice. Uses a dual-mode architecture:
-1.  **Official Mode**: Low-latency WebSocket connection via ElevenLabs Conversational AI (requires Agent ID).
-2.  **Manual Mode**: Robust fallback using browser speech recognition + Gemini + TTS.
-
-Powered by **Gemini 3.0 Flash** (via ElevenLabs Agent), it understands context and performs agentic commands like "[ACTION:studio]".
-
-### 🎭 AI Voice Transformation
-Morph your recordings into professional AI personas. Preservation of emotion and intonation, perfect for content creators.
-
-### 🌍 Multi-Language Dubbing
-Translate your voice into 29+ languages instantly, maintaining your unique vocal signature while speaking a new tongue.
-
-### ⛓️ Decentralized Provenance
-Every recording is more than just a file—it's an on-chain asset stored on IPFS and indexed on Base, ensuring you own your identity.
-
-## 🧪 Testing & Building
+Node.js 22.18+ is required for the vinext Cloudflare config loader.
 
 ```bash
-# Build for production
-pnpm build
+# from repository root
+pnpm install
+cp apps/web/env.example apps/web/.env.local
+pnpm --filter @voisss/shared build
+pnpm --filter @voisss/ui build
 
-# Start production server
-pnpm start
-
-# Run type check
-npx tsc --noEmit
-
-# Run unit tests (route handlers; mock shared services)
-pnpm test
-
-# Run tests in watch mode
-pnpm test:watch
-
-# Run with coverage
-pnpm test:coverage
+cd apps/web
+pnpm dev:vinext     # production-shaped workerd dev server
 ```
 
-Tests live next to the route they exercise: `src/app/api/<area>/<route>/route.test.ts`. They run under Vitest in node env and use `vi.mock()` to stub the shared services so no network calls happen.
+Legacy Next dev remains available as `pnpm dev`, but vinext is the deployment runtime.
 
-## 📚 Documentation
+## Verification
 
-- [Main Project README](../../README.md) — Project overview and documentation index
-- [Architecture](../../docs/ARCHITECTURE.md) - Deep dive into the tech stack
-- [Roadmap](../../docs/ROADMAP.md) - Future vision for VOISSS
+```bash
+# from repository root
+pnpm check:routes
+pnpm --filter @voisss/shared build
+pnpm --filter @voisss/shared test
+
+cd apps/web
+pnpm exec tsc --noEmit
+pnpm lint
+pnpm build:vinext
+pnpm exec vitest run \
+  test/license-manifest.test.ts \
+  test/license-store.test.ts \
+  test/recording-metadata.test.ts \
+  test/x402-authorization-lock.test.ts \
+  test/listening-room.test.ts \
+  test/listening-player.test.ts \
+  test/listening-preview.test.ts \
+  test/voice-detail.test.ts \
+  test/preview-request.test.ts
+```
+
+## Current payment and rights posture
+
+- Metered generation uses payer-signed exact x402 USDC payment on Base.
+- Token-tier discounts, fiat prepaid credit packs, Dynamic server-custody signing, OWS payment compatibility, autonomous ACP bidding, missions, referrals, and engagement rewards are retired.
+- Process-memory credits exist only when `VOISSS_ENABLE_DEV_CREDITS=true` outside production; they are not durable customer balances.
+- Provider catalog voices are generation inventory governed by provider terms. Contributor marketplace listings are contributor-claimed license inventory and are not silently generation-enabled.
+- Paid generation returns a machine-readable license manifest/receipt binding the output audio hash, model, payment evidence, and rights snapshot. These are evidence artifacts, not blanket commercial licenses.
+
+## Documentation
+
+Start with the root documentation index: [../../README.md](../../README.md). Agent API details are in [../../docs/AGENT_API.md](../../docs/AGENT_API.md). Operational agent instructions are in [AGENTS.md](./AGENTS.md).

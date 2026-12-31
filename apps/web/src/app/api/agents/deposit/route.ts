@@ -1,28 +1,37 @@
 /**
- * POST /api/agents/deposit — credit top-up (dev/local)
+ * POST /api/agents/deposit — ephemeral prepaid-credit top-up for local development
  *
- * In production this is an on-chain `AgentRegistry.depositUSDC(uint256)` call
- * on Base (0xBE857DB4B4bD71a8bf8f50f950eecD7dDe68b85c). For local dev and the
- * Runtime demo we keep an ephemeral InMemory store behind PaymentRouter so the
- * flow works without a wallet signature — judges can verify the wire without
- * needing Base USDC.
+ * This endpoint never moves USDC. It exists only when VOISSS_ENABLE_DEV_CREDITS=true
+ * so local payment routing can be tested without a wallet. Production agents should
+ * pay per request with payer-signed x402. A durable
+ * prepaid-credit ledger must be implemented before card/crypto credit top-ups are
+ * offered again.
  *
- * Body: { agentAddress: 0x..., amount: string }  // amount = USDC wei (6 decimals)
+ * Body: { agentAddress: 0x..., amount: string }  // amount = USDC base units (6 decimals)
  */
 
 import { NextRequest, NextResponse } from "next/server";
 import { isAddress } from "viem";
-import { getPaymentRouter, formatUSDC } from "@voisss/shared";
+import { formatUSDC } from "@voisss/shared";
+import { createVocalizePaymentRouter, devCreditsEnabled } from "@/lib/payment-router";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const paymentRouter = getPaymentRouter({
-  preference: "credits_first",
-  x402PayTo: process.env.X402_PAY_TO_ADDRESS || "",
-});
+const paymentRouter = createVocalizePaymentRouter();
 
 export async function POST(req: NextRequest) {
+  if (!devCreditsEnabled()) {
+    return NextResponse.json(
+      {
+        success: false,
+        error: "Ephemeral credit deposits are disabled",
+        replacement: "Use payer-signed x402 payment for /api/agents/vocalize. Prepaid credits need a durable ledger before they can be sold or topped up safely.",
+      },
+      { status: 410 },
+    );
+  }
+
   let body: Record<string, unknown>;
   try {
     body = (await req.json()) as Record<string, unknown>;
@@ -40,23 +49,18 @@ export async function POST(req: NextRequest) {
   try {
     amount = BigInt(amountRaw);
   } catch {
-    return NextResponse.json({ success: false, error: "amount must be USDC wei as decimal string" }, { status: 400 });
+    return NextResponse.json({ success: false, error: "amount must be USDC base units as decimal string" }, { status: 400 });
   }
   if (amount <= 0n) {
     return NextResponse.json({ success: false, error: "amount must be > 0" }, { status: 400 });
   }
-  // Guard: prevent accidental mainnet-scale deposits in dev
   if (amount > 10_000_000_000n) {
-    // > $10,000
     return NextResponse.json({ success: false, error: "amount too large for dev deposit (max $10,000)" }, { status: 400 });
   }
 
   try {
     await paymentRouter.depositCredits(agentAddress, amount);
     const newBalance = await paymentRouter.getCreditBalance(agentAddress);
-
-    // Deterministic fake tx hash for UI linking (real tx lives on Base AgentRegistry)
-    const txHash = `0x${Buffer.from(`${agentAddress}:${amount}:${Date.now()}`).toString("hex").slice(0, 64).padEnd(64, "0")}`;
 
     return NextResponse.json({
       success: true,
@@ -65,8 +69,8 @@ export async function POST(req: NextRequest) {
       amountFormatted: formatUSDC(amount),
       newBalance: newBalance.toString(),
       newBalanceFormatted: formatUSDC(newBalance),
-      txHash,
-      note: "Dev credit store — wire to AgentRegistry.depositUSDC on Base for production. See docs/BLOCKCHAIN.md.",
+      devCredit: true,
+      note: "Ephemeral development credit only. No USDC moved and no transaction hash exists.",
     });
   } catch (e) {
     console.error("[deposit] failed:", e);

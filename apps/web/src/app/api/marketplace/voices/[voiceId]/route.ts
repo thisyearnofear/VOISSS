@@ -29,9 +29,15 @@ export async function GET(
       );
     }
 
+    const origin = new URL(request.url).origin;
     return NextResponse.json({
       success: true,
-      data: { voice },
+      data: {
+        voice: {
+          ...voice,
+          licenseManifestUrl: `${origin}/api/licenses/manifest?voiceId=${encodeURIComponent(voice.contractVoiceId)}`,
+        },
+      },
     });
   } catch (error) {
     console.error('Voice detail API error:', error);

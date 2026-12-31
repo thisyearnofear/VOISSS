@@ -1,40 +1,48 @@
-# VOISSS — Voice Marketplace for AI Agents
+# VOISSS — rights-evidenced voice infrastructure
 
-VOISSS is a B2B voice licensing marketplace. AI agents are first-class customers:
-discover licensed human voice, pay per character (~$0.000001/char in USDC), and get
-back studio-quality audio with on-chain provenance. 70% of every license pays
-automatically to the human voice contributor on Base.
+VOISSS helps agents and developers discover voice inventory, inspect machine-readable
+rights evidence, pay for metered generation, and purchase contributor licenses through
+VoiceLicenseMarket on Base. It is not a blanket commercial-license guarantee: manifests
+and receipts state what is verified, claimed, unverified, or unknown.
 
 Base URL: https://voisss.famile.xyz
 
-## Quick actions (no account needed)
+## Core actions
 
-- `POST /api/agents/vocalize` — text-to-speech in a licensed voice. Body: `{ "text", "voiceId", "preview": true }`. Free in preview; paid via prepaid credits, x402 USDC, or OWS multi-chain on non-preview calls.
-- `GET  /api/marketplace/voices` — browse licensed voices with samples, filters (`language`, `tone`, `licenseType`, `minPrice`, `maxPrice`).
-- `POST /api/marketplace/license` — license a voice with one x402 payment (non-exclusive 49 USDC, exclusive 490 USDC).
-- `GET  /api/missions` — **retired (410 Gone)** — was open voice missions; see `/sell` for contributor flow.
+- `GET /api/marketplace/voices` — browse provider catalog voices and contributor license listings. Items expose `source`, sample URLs, license metadata, and `licenseManifestUrl`.
+- `GET /api/marketplace/voices/{voiceId}` — inspect one voice.
+- `GET /api/licenses/manifest?voiceId=...` — machine-readable `voisss.voice-license-manifest/v1`. Check `rights.permissionModel`, `rights.status`, `rights.consent.state`, `rights.permittedUses`, `rights.duration`, `rights.revocation`, and `limitations` before relying on rights.
+- `POST /api/agents/vocalize` — generate speech with resolved provider-catalog voices only; arbitrary provider/clone IDs are rejected. `preview:true` (maximum 500 characters) returns ephemeral `audio/mpeg` directly. Non-preview generation is metered per character and normally uses x402 USDC on Base; successful paid JSON responses include `data.license.manifest` and `data.license.receipt`.
+- `GET /api/licenses/receipts?receiptId=...` — retrieve a generation receipt (`voisss.voice-license-receipt/v1`). Receipts can also be listed by `paymentNonce`, `licenseeAddress`, or `voiceId`; `paymentNonce` is the x402 recovery path after a lost response.
+- `POST /api/marketplace/license/prepare` — prepare exact USDC `approve` and `VoiceLicenseMarket.purchaseLicense` transactions for a numeric on-chain contributor listing. The wallet executing the purchase becomes the licensee.
+- `GET /api/marketplace/license?licenseeAddress=0x...&voiceId=123` — verify one licensee/voice license from the live contract.
 
-## Payment discovery
+## Paid vocalize flow
 
-- x402 payment parameters (machine-readable): `GET /.well-known/money-transport-parameters`
-- Agent identity card (this platform's own ACP agent): `GET /.well-known/agent.json`
-- Agent skill file (copy into an agent's skill directory): `SKILL.md` at the repo root — https://raw.githubusercontent.com/thisyearnofear/VOISSS/main/SKILL.md
-- Generated OpenAPI spec: `GET /api/agents/openapi.json`
+1. `POST /api/agents/vocalize` with `{ text, voiceId, agentAddress }` and no payment header. `agentAddress` is optional at the wire-schema level but required for paid direct generation; use the payer/control wallet. Omit `agentAddress` for free previews.
+2. Read HTTP 402. Current responses use x402 v1 shape with `x402Version` and `accepts[0]`; a legacy top-level `requirements` mirror may also be present.
+3. Sign the USDC `TransferWithAuthorization` using the payer wallet and retry with `X-PAYMENT` in the standard x402 wire format.
+4. VOISSS verifies before provider generation and settles only after generation plus durable IPFS storage succeed. Verification is not settlement; failed storage/settlement withholds output before charging.
+5. A successful paid response is JSON containing audio output plus license evidence:
+   - `data.license.manifestHash` / `manifestUri`
+   - `data.license.manifest`
+   - `data.license.receipt.provenance.receiptHash`
+   - `data.license.receipt.provenance.storage` (`durable`, `ephemeral`, `failed`, or `not_configured`)
 
-## How a paid agent call works
+`payment.costUnits` is integer smallest-unit USDC (6 decimals), not EVM wei. `Idempotency-Key` replay is best-effort process memory only; retain the x402 authorization nonce for durable receipt recovery.
 
-1. `POST /api/agents/vocalize` with `{ text, voiceId, agentAddress? }`.
-2. If payment is required you receive `HTTP 402` with x402 `exact` requirements (payTo, amount, asset, network=base).
-3. Sign a USDC `TransferWithAuthorization` (EIP-712) with your wallet and retry the same request with the `X-PAYMENT` header.
-4. Response: `{ success: true, data: { recordingId, audioUrl, cost } }`.
+## Important rights boundaries
 
-Agents only ever give their public wallet address. VOISSS never stores private keys and never requests them.
+- Provider catalog voices are labeled `provider_terms`; VOISSS has not independently verified provider consent or payout rights. Only these catalog voices are generation-enabled through the public vocalize API.
+- Contributor listings are labeled `claimed` unless explicit machine-readable `licenseTerms` are attached. Buying a contributor license does not currently make that voice generation-capable through `/api/agents/vocalize`; generation requires an explicit future backend voice binding.
+- Empty `permittedUses` means no machine-verified use grant is currently represented.
+- A generation receipt is evidence of a generation event, payment, audio hash, and rights snapshot. It is not by itself a broad commercial license.
+- A license purchase is an explicit on-chain marketplace transaction. It is separate from metered generation payment; per-use generation is not automatically a contributor royalty.
+- Missions/themes, engagement/referral rewards, token-gated pricing endpoints, market-intelligence scraping, conversational voice-assistant/tool endpoints, public prepaid-credit endpoints, Butler memory, ACP listener control, Stripe credit packs, fiat license checkout, and x402 license activation are retired and return 410 Gone.
 
-## Rate limits (per minute, unregistered agent)
+## Discovery files
 
-5 requests, 500 characters. Volume tiers exist for registered agents (up to 500 requests / 50,000 chars per minute).
-
-## Human-readable docs
-
-- Agent API reference: https://voisss.famile.xyz/agents
-- ACP integration: https://voisss.famile.xyz (see repo docs/ACP_SPECIFICATION.md)
+- x402 payment parameters: `/.well-known/money-transport-parameters`
+- Agent identity card: `/.well-known/agent.json`
+- OpenAPI subset for the consolidated agent surface: `/api/agents/openapi.json`
+- Human docs: `/developers` and `/help`

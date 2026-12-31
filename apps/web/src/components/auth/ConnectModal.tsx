@@ -35,7 +35,7 @@ export function ConnectModal({ open, onClose, onConnected }: ConnectModalProps) 
   };
 
   const descFor = (id: string) => {
-    if (id.includes("coinbaseWallet")) return "Gasless Sub Accounts · Base native · Recommended";
+    if (id.includes("coinbaseWallet")) return "Base native · smart wallet · recommended";
     if (id === "injected") return "MetaMask · Rabby · Brave · Phantom";
     if (id.includes("walletConnect")) return "Mobile · Farcaster · 300+ wallets · QR";
     return "";
@@ -117,7 +117,7 @@ export function ConnectModal({ open, onClose, onConnected }: ConnectModalProps) 
         <div className="mt-4 rounded-lg border border-white/5 bg-white/[0.02] p-3">
           <p className="text-xs font-medium text-white/70">Coinbase Smart Wallet stays super-powered</p>
           <p className="mt-1 text-xs leading-relaxed text-white/50">
-            Sub Accounts + gasless + batched paymaster remain opt-in after you connect. We no longer gate browsing.
+            Wallet connection is only needed for contributor publishing, license purchases, and account-specific actions. Browsing stays open.
           </p>
         </div>
 

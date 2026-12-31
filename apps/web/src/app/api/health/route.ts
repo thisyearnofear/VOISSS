@@ -13,28 +13,24 @@ export async function GET() {
         status: process.env.X402_PAY_TO_ADDRESS ? "configured" : "not_configured",
         message: process.env.X402_PAY_TO_ADDRESS
           ? `Payments routed to ${process.env.X402_PAY_TO_ADDRESS.slice(0, 6)}...`
-          : "X402_PAY_TO_ADDRESS not set. Payments via credits/tier only.",
+          : "X402_PAY_TO_ADDRESS not set. Paid x402 generation is unavailable.",
       },
       ai: {
         elevenlabs: process.env.ELEVENLABS_API_KEY ? "configured" : "not_configured",
       },
       ipfs: {
         pinata: process.env.PINATA_API_KEY && process.env.PINATA_API_SECRET ? "configured" : "not_configured",
-        fallback: "Temporary storage available",
+        requiredForPaidGeneration: true,
+        failureBehavior: "Paid generation returns 503 before x402 settlement when durable storage fails; process-local temporary audio fallback is retired.",
+      },
+      licenseReceipts: {
+        durableStore: process.env.DATABASE_URL ? "postgres_configured" : "d1_or_memory",
+        note: "In Workers, D1 is binding-based; without D1/Postgres receipts are explicitly ephemeral memory artifacts.",
       },
       arkiv: {
-        configured: !!(process.env.ARKIV_PRIVATE_KEY || process.env.NEXT_PUBLIC_ARKIV_PRIVATE_KEY),
+        configured: !!(process.env.ARKIV_PRIVATE_KEY),
         network: "braga-testnet",
-        explorer: "https://explorer.braga.hoodi.arkiv.network",
-        features: [
-          "entity creation with ownership transfer",
-          "batch operations (insight + certificate)",
-          "numeric time-range queries (gt/lt)",
-          "differentiated expiry (30/365/730 days)",
-          "wallet-gated reads via $owner",
-          "explorer links for all entities",
-          "idempotent writes via Idempotency-Key",
-        ],
+        status: "experimental contributor insight/human-likeness assessment evidence layer",
       },
     },
   };

@@ -1,52 +1,22 @@
+import { NextResponse } from 'next/server';
+
 /**
- * Temporary audio serving endpoint
- * Serves audio files that are temporarily stored while IPFS upload is retried
+ * Retired. Temporary process-local audio URLs were never durable provenance
+ * storage, especially in serverless deployments. Paid generation now fails
+ * before x402 settlement when durable IPFS storage is unavailable rather than
+ * charging for an ephemeral fallback object.
  */
-
-import { NextRequest, NextResponse } from 'next/server';
-import { getTempAudioStorage } from '@voisss/shared/services/temp-audio-storage';
-
-export async function GET(request: NextRequest, props: { params: Promise<{ id: string }> }) {
-    const params = await props.params;
-    try {
-        const { id } = params;
-
-        if (!id || typeof id !== 'string') {
-            return NextResponse.json(
-                { error: 'Invalid audio ID' },
-                { status: 400 }
-            );
-        }
-
-        const tempStorage = getTempAudioStorage();
-        const audioData = await tempStorage.getAudioBuffer(id);
-
-        if (!audioData) {
-            return NextResponse.json(
-                { error: 'Audio not found or expired' },
-                { status: 404 }
-            );
-        }
-
-        // Return audio with appropriate headers
-        return new NextResponse(audioData.buffer, {
-            status: 200,
-            headers: {
-                'Content-Type': audioData.mimeType,
-                'Content-Length': audioData.buffer.length.toString(),
-                'Cache-Control': 'public, max-age=3600', // Cache for 1 hour
-                'Access-Control-Allow-Origin': '*',
-                'Access-Control-Allow-Methods': 'GET',
-            },
-        });
-
-    } catch (error) {
-        console.error('Temp audio serving error:', error);
-        return NextResponse.json(
-            { error: 'Failed to serve audio' },
-            { status: 500 }
-        );
-    }
+export async function GET() {
+  return NextResponse.json(
+    {
+      success: false,
+      code: 'TEMP_AUDIO_RETIRED',
+      error: 'Temporary audio storage is retired',
+      reason:
+        'Process-local audio fallback was not durable provenance storage. Paid generation now withholds output and does not settle payment when durable IPFS storage fails.',
+    },
+    { status: 410, headers: { 'Cache-Control': 'no-store' } }
+  );
 }
 
 export const dynamic = 'force-dynamic';

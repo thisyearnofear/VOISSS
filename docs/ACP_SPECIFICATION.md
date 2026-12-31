@@ -1,5 +1,8 @@
 # VOISSS x Virtuals Protocol: Agent Commerce Protocol (ACP) Specification
 
+> **Current status:** archived/reference-only — Historical experiment. ACP autonomous job bidding, Butler memory, and agent-controlled voice cloning are retired; this document is reference-only, not current product behavior.
+
+
 This document defines the integration between **VOISSS** and the **Virtuals Protocol Agent Commerce Protocol (ACP)**. It maps the VOISSS Agent API to autonomous agent offerings, enabling any agent in the Virtuals ecosystem to discover, hire, and pay VOISSS agents for voice services.
 
 ---

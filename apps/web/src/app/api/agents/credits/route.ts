@@ -1,23 +1,32 @@
 /**
  * GET /api/agents/credits?agentAddress=0x...
  *
- * Returns live credit balance for the deposit modal + AgentCreditPanel.
- * Backed by PaymentRouter (InMemory store in dev → AgentRegistry on Base in prod).
- * Kept deliberately tolerant — never throws for missing chain/DB, just degrades.
+ * Returns the experimental prepaid-credit balance. Credits are process-memory
+ * development state unless VOISSS_ENABLE_DEV_CREDITS=true outside production;
+ * they are not a durable customer balance and are disabled by default.
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { getPaymentRouter, formatUSDC } from "@voisss/shared";
+import { formatUSDC } from "@voisss/shared";
+import { createVocalizePaymentRouter, devCreditsEnabled } from "@/lib/payment-router";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const paymentRouter = getPaymentRouter({
-  preference: "credits_first",
-  x402PayTo: process.env.X402_PAY_TO_ADDRESS || "",
-});
+const paymentRouter = createVocalizePaymentRouter();
 
 export async function GET(req: NextRequest) {
+  if (!devCreditsEnabled()) {
+    return NextResponse.json(
+      {
+        success: false,
+        error: "Ephemeral prepaid-credit inspection is retired outside explicit local development",
+        replacement: "Use x402 payment for /api/agents/vocalize. Prepaid credits require a durable ledger before they can be a production payment rail.",
+      },
+      { status: 410 },
+    );
+  }
+
   const { searchParams } = new URL(req.url);
   const agentAddress = searchParams.get("agentAddress");
 
@@ -50,6 +59,8 @@ export async function GET(req: NextRequest) {
       success: true,
       data: {
         agentAddress,
+        creditsEnabled: devCreditsEnabled(),
+        custody: devCreditsEnabled() ? "ephemeral_dev_memory" : "disabled",
         balance,
         balanceFormatted: formatUSDC(balanceWei),
         balanceWei: balanceWei.toString(),

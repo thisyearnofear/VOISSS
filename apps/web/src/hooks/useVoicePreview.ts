@@ -25,8 +25,8 @@ export interface UseVoicePreviewOptions {
  * the /api/agents/vocalize request with race + abort guards, blob cleanup,
  * and the result as a shared-player track. Adopted by the voice listening
  * room, the developers quickstart, and /generate. Optional onStart /
- * onVocalized / onError callbacks let surfaces fire mascot events and match
- * telemetry without owning the request. cancel() aborts in-flight work and
+ * onVocalized / onError callbacks let surfaces fire mascot events or local UI effects
+ * without owning the request. cancel() aborts in-flight work and
  * clears the result (used on voice/param switches).
  */
 export function useVoicePreview(
@@ -148,7 +148,6 @@ export function useVoicePreview(
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            "X-Demo-Mode": "true",
           },
           body: JSON.stringify(
             previewRequestBody(text, voice, archetypeRef.current)
@@ -166,8 +165,8 @@ export function useVoicePreview(
         setAudioUrl(result.url);
         setAudioIsBlob(result.isBlob);
         setGenerationsLeft((prev) => Math.max(0, prev - 1));
-        // Preview settle — a voice was paid (even free) and now speaks
-        pulseVoice("settle");
+        // Preview completion pulse — distinct from paid license settlement.
+        pulseVoice("generate");
         onVocalizedRef.current?.();
       } catch (err) {
         if (generationToken.current !== myToken) return;

@@ -37,7 +37,6 @@ export function previewRequestBody(
   return {
     text: text.trim().slice(0, 500),
     voiceId: voice.contractVoiceId || voice.id,
-    agentAddress: "0xDEMO0000000000000000000000000000000000001",
     preview: true,
     ...(archetype ? { archetype } : {}),
   };

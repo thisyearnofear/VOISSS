@@ -27,7 +27,7 @@ const structuredData = [
         name: "How does voice licensing work?",
         acceptedAnswer: {
           "@type": "Answer",
-          text: "When you license a voice, a smart contract is executed on the Base network. This provides a cryptographically verifiable right to use that voice for your AI agent according to the contributor's terms.",
+          text: "A contributor license purchase executes VoiceLicenseMarket on Base and creates verifiable marketplace state. VOISSS also publishes machine-readable manifests and generation receipts so buyers can inspect rights status, payment evidence, audio hashes, and limitations. These artifacts do not by themselves prove a blanket commercial license.",
         },
       },
       {
@@ -35,7 +35,7 @@ const structuredData = [
         name: "Is the voice recording secure?",
         acceptedAnswer: {
           "@type": "Answer",
-          text: "Recordings are encrypted and processed to create a unique voice fingerprint. Blockchain provenance makes the origin and ownership of every voice transparent and immutable.",
+          text: "Voice artifacts can carry provenance and receipt evidence, but blockchain state is not proof of legal ownership or consent by itself. VOISSS labels provider terms, claimed contributor rights, and unverified inventory distinctly so buyers can review the confidence level.",
         },
       },
       {
@@ -43,7 +43,7 @@ const structuredData = [
         name: "What are x402 payments?",
         acceptedAnswer: {
           "@type": "Answer",
-          text: "x402 is a payment protocol for AI agents that supports low-latency micro-transactions and automated billing for services such as voice licensing.",
+          text: "x402 is a payment protocol for AI agents that supports automated USDC payment for metered generation. Payment evidence is embedded in the generation receipt.",
         },
       },
       {
@@ -51,7 +51,7 @@ const structuredData = [
         name: "How much can I earn as a contributor?",
         acceptedAnswer: {
           "@type": "Answer",
-          text: "Contributors receive 70% of every licensing fee paid for their voice. Earnings depend on voice popularity and the rates they set.",
+          text: "When a contributor license is purchased through VoiceLicenseMarket, the contributor receives 70% of that license purchase and the protocol receives 30%. Per-use generation payment is separate and is not automatically a contributor royalty.",
         },
       },
     ],

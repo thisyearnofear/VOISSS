@@ -1,10 +1,10 @@
-// Core types
-export * from './types/socialfi';
-export * from './types/engagement';
+// Core types. Retired mission/socialfi expansion types, engagement, market-intelligence,
+// Butler-memory, and Firecrawl services are intentionally not exported here;
+// use focused license/audio/payment types for new product work.
 export * from './types/audio';
 export * from './types/audio-version';
 export * from './types/api.types';
-export * from './types/market-intelligence';
+export * from './types/license';
 
 // API route registry (single source of truth for HTTP endpoints)
 export * from './api/routes';
@@ -28,19 +28,10 @@ export {
   AgentReputationSchema, type AgentReputation,
   VoiceGenerationRequestSchema, type VoiceGenerationRequest,
   VoiceGenerationResultSchema, type VoiceGenerationResult,
-  AgentCreditInfoSchema, type AgentCreditInfo,
-  AgentThemeSchema, type AgentTheme,
-  AgentSubmissionRequestSchema, type AgentSubmissionRequest,
-  AgentSubmissionResponseSchema, type AgentSubmissionResponse,
-  AgentRegistrationRequestSchema, type AgentRegistrationRequest,
-  AgentRegistrationResponseSchema, type AgentRegistrationResponse,
   type USDCAmount, type TokenAmount,
 } from './types';
 
 // Services
-export * from './services/mission-service';
-export * from './services/persistent-mission-service';
-export * from './services/engagement-service';
 export * from './services/database-service';
 export * from './services/memory-database';
 export * from './services/cross-platform-storage';
@@ -48,24 +39,15 @@ export * from './services/ipfs-service';
 export * from './services/payment/types';
 export * from './services/payment/x402Client';
 export * from './services/payment/PaymentRouter';
-export * from './services/market-intelligence/firecrawl-service';
 export * from './services/audio/ai/elevenlabs-service';
-export * from './services/butler-memory-service';
-// NOTE: server-only services (acp-listener-service, agent-reputation) are
-// exported from ./index.server.ts only. Re-exporting them here pulls
-// Node.js built-ins (child_process, fs, path) into the browser bundle and
-// breaks Next.js production builds.
-
-// Hooks - use deep imports to avoid pulling React into server bundles
-// e.g. import { useTokenAccess } from '@voisss/shared/hooks/useTokenAccess'
-// e.g. import { useEngagement } from '@voisss/shared/hooks/useEngagement'
+// Hooks - use deep imports to avoid pulling React into server bundles.
+// Retired engagement/token-gating hooks are intentionally not documented here.
 
 // Utils
 export * from './utils/formatters';
 
-// Config
-export * from './config/platform';
-export * from './config/tokenAccess';
+// Config. Legacy platform reward and token-access configuration stays deep-import-only
+// for disabled compatibility internals; it is not part of the focused public surface.
 export { PLATFORM_FEATURES } from './config/features';
 export type { FeatureFlags } from './config/features';
 export * from './config/copy';

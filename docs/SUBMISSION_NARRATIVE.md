@@ -1,8 +1,11 @@
 # VOISSS — Hackathon Submission Narrative
 
-**Category:** Entrepreneurship & Job Creation  
-**Google Cloud Product:** Google Gemini 3.0 Flash  
-**Live:** https://voisss.famile.xyz  
+> **Current status:** archived/reference-only — Historical submission narrative. Verify current behavior in AGENT_API.md before reusing claims.
+
+
+**Category:** Entrepreneurship & Job Creation
+**Google Cloud Product:** Google Gemini 3.0 Flash
+**Live:** https://voisss.famile.xyz
 **GitHub:** https://github.com/thisyearnofear/VOISSS
 
 ---

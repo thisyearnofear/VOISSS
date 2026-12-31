@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
-import { Check } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Check, Pause, Play } from 'lucide-react';
 import type { AudioVersion, AudioVersionSource, AudioVersionMetadata } from '@voisss/shared/types/audio-version';
+import { createObjectUrl } from '@/lib/browser-utils';
+import { useListeningPlayback, useListeningRoom } from '@/contexts/ListeningRoomContext';
 
 interface AIVoicePanelProps {
   voicesFree: { voiceId: string; name?: string }[];
@@ -10,7 +12,6 @@ interface AIVoicePanelProps {
   canUseAIVoice: () => boolean;
   versions: AudioVersion[];
   activeVersionId: string;
-  userTier: string;
   remainingQuota: { aiVoice: number };
   WEEKLY_AI_VOICE_LIMIT: number;
   onVoicesFreeChange: (voices: { voiceId: string; name?: string }[]) => void;
@@ -32,7 +33,6 @@ export default function AIVoicePanel({
   canUseAIVoice,
   versions,
   activeVersionId,
-  userTier,
   remainingQuota,
   WEEKLY_AI_VOICE_LIMIT,
   onVoicesFreeChange,
@@ -46,11 +46,37 @@ export default function AIVoicePanel({
   onSetSelectedVersionIds,
 }: AIVoicePanelProps) {
   const [selectedVoiceId, setSelectedVoiceId] = useState('');
+  const { player } = useListeningRoom();
+  const playback = useListeningPlayback();
 
-  // Find the generated AI voice version for playback
+  // Find the generated AI voice version for playback through the shared
+  // Listening Room player; do not mount a competing <audio> element here.
   const generatedAIVersion = versions.find(v => 
     v.parentVersionId === activeVersionId && v.source.startsWith('aiVoice-')
   );
+  const generatedBlob = generatedAIVersion?.blob;
+  const [generatedPreviewUrl, setGeneratedPreviewUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!generatedBlob) {
+      setGeneratedPreviewUrl(null);
+      return;
+    }
+    const [url, cleanup] = createObjectUrl(generatedBlob);
+    setGeneratedPreviewUrl(url);
+    return cleanup;
+  }, [generatedBlob]);
+
+  const generatedTrack = generatedAIVersion && generatedPreviewUrl ? {
+    id: `generation:studio:${generatedAIVersion.id}`,
+    url: generatedPreviewUrl,
+    title: generatedAIVersion.metadata.voiceName || 'Transformed voice',
+    subtitle: 'Studio transformation preview',
+    kind: 'generation' as const,
+  } : null;
+  const generatedIsCurrent = generatedTrack ? playback.track?.id === generatedTrack.id : false;
+  const generatedIsPlaying = generatedIsCurrent && playback.status === 'playing';
+  const generatedIsLoading = generatedIsCurrent && playback.status === 'loading';
 
   const handleLoadVoices = async () => {
     if (!isLoadingVoicesFree && voicesFree.length === 0) {
@@ -143,9 +169,9 @@ export default function AIVoicePanel({
           </div>
         </div>
         <div className="text-right">
-          <div className="text-xs font-bold uppercase tracking-widest text-gray-500 mb-1">Weekly Logic</div>
+          <div className="text-xs font-bold uppercase tracking-widest text-gray-500 mb-1">Studio allowance</div>
           <span className="text-sm font-medium text-[#D6FF2A]">
-            {userTier === 'premium' ? '∞ unlimited' : `${remainingQuota.aiVoice}/${WEEKLY_AI_VOICE_LIMIT} free`}
+            {`${remainingQuota.aiVoice}/${WEEKLY_AI_VOICE_LIMIT} browser-tracked uses`}
           </span>
         </div>
       </div>
@@ -216,12 +242,21 @@ export default function AIVoicePanel({
                   </svg>
                   <p className="text-green-400 text-sm font-medium">AI Voice Ready!</p>
                 </div>
-                <audio
-                   src={generatedAIVersion ? URL.createObjectURL(generatedAIVersion.blob) : undefined}
-                   controls
-                   className="w-full"
-                   style={{ height: '32px' }}
-                />
+                {generatedTrack && (
+                  <button
+                    type="button"
+                    onClick={() => void player.toggle(generatedTrack)}
+                    className="mt-2 inline-flex min-h-11 items-center gap-2 rounded-lg border border-lr-night-line bg-lr-night-raised px-3 py-2 text-sm text-lr-night-ink transition-colors hover:border-lr-night-accent/40"
+                    aria-label={generatedIsPlaying ? 'Pause transformed voice preview' : 'Play transformed voice preview'}
+                  >
+                    {generatedIsPlaying || generatedIsLoading ? (
+                      <Pause className="h-4 w-4" aria-hidden />
+                    ) : (
+                      <Play className="h-4 w-4" aria-hidden />
+                    )}
+                    {generatedIsLoading ? 'Loading preview…' : generatedIsPlaying ? 'Pause preview' : 'Play preview'}
+                  </button>
+                )}
               </div>
             )}
           </>

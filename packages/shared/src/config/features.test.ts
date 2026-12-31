@@ -10,27 +10,27 @@ describe('Platform feature flags', () => {
     expect(PLATFORM_FEATURES.missions).toBe(false);
   });
 
-  it('referrals are enabled by default', () => {
-    expect(PLATFORM_FEATURES.referrals).toBe(true);
+  it('referrals are disabled by default', () => {
+    expect(PLATFORM_FEATURES.referrals).toBe(false);
   });
 
   it('butler is disabled by default', () => {
     expect(PLATFORM_FEATURES.butler).toBe(false);
   });
 
-  it('insights are disabled by default', () => {
-    expect(PLATFORM_FEATURES.insights).toBe(false);
+  it('studio insights are enabled by default', () => {
+    expect(PLATFORM_FEATURES.insights).toBe(true);
   });
 
-  it('social sharing is enabled by default', () => {
-    expect(PLATFORM_FEATURES.socialSharing).toBe(true);
+  it('social sharing is disabled by default', () => {
+    expect(PLATFORM_FEATURES.socialSharing).toBe(false);
   });
 
-  it('newsletter is disabled by default', () => {
-    expect(PLATFORM_FEATURES.newsletter).toBe(false);
+  it('newsletter capture is enabled by default', () => {
+    expect(PLATFORM_FEATURES.newsletter).toBe(true);
   });
 
-  it('elevenlabs import is enabled by default', () => {
-    expect(PLATFORM_FEATURES.elevenlabsImport).toBe(true);
+  it('elevenlabs import is disabled by default', () => {
+    expect(PLATFORM_FEATURES.elevenlabsImport).toBe(false);
   });
 });

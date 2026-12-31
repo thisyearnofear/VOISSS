@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { requireAuth } from '@/lib/auth';
@@ -6,7 +7,6 @@ import { rateLimiters, getIdentifier, getRateLimitHeaders } from '@/lib/rate-lim
 export const runtime = 'nodejs';
 
 const ELEVENLABS_API = 'https://api.elevenlabs.io/v1';
-const DEFAULT_IPFS_GATEWAY = 'https://gateway.pinata.cloud/ipfs/';
 
 // Reference-audio constraints (tuned for ElevenLabs Instant Voice Cloning).
 const MAX_SAMPLES = 25;
@@ -30,85 +30,17 @@ const CloneRequestSchema = z.object({
   labels: z.record(z.string()).optional(),
 });
 
-async function archiveReferenceSampleToIPFS(
-  file: File,
-  index: number,
-  userAddress: string,
-  voiceName: string
-) {
-  const apiKey =
-    process.env.PINATA_API_KEY || process.env.NEXT_PUBLIC_PINATA_API_KEY;
-  const apiSecret =
-    process.env.PINATA_API_SECRET || process.env.NEXT_PUBLIC_PINATA_API_SECRET;
-  const gateway = process.env.NEXT_PUBLIC_IPFS_GATEWAY_URL || DEFAULT_IPFS_GATEWAY;
-
-  if (!apiKey || !apiSecret) {
-    throw new Error('IPFS archival is not configured');
-  }
-
-  const ext = file.type.includes('webm')
-    ? 'webm'
-    : file.type.includes('ogg')
-      ? 'ogg'
-      : file.type.includes('wav')
-        ? 'wav'
-        : file.type.includes('mpeg')
-          ? 'mp3'
-          : file.type.includes('mp4')
-            ? 'm4a'
-            : 'audio';
-  const filename = file.name || `voice-clone-sample-${index + 1}.${ext}`;
-  const archiveForm = new FormData();
-
-  archiveForm.append('file', file, filename);
-  archiveForm.append(
-    'pinataMetadata',
-    JSON.stringify({
-      name: `voisss-clone-reference-${voiceName}-${index + 1}`,
-      keyvalues: {
-        purpose: 'voice-clone-reference',
-        contributor: userAddress,
-        voiceName,
-        source: 'voisss-studio',
-        mimeType: file.type || 'application/octet-stream',
-        sizeBytes: file.size.toString(),
-        archivedAt: new Date().toISOString(),
-      },
-    })
-  );
-
-  const response = await fetch(
-    'https://api.pinata.cloud/pinning/pinFileToIPFS',
-    {
-      method: 'POST',
-      headers: {
-        pinata_api_key: apiKey,
-        pinata_secret_api_key: apiSecret,
-      },
-      body: archiveForm,
-    }
-  );
-
-  if (!response.ok) {
-    const error = await response.text().catch(() => '');
-    throw new Error(`IPFS archival failed: ${error || response.statusText}`);
-  }
-
-  const result = await response.json();
-  return {
-    hash: result.IpfsHash as string,
-    url: `${gateway}${result.IpfsHash}`,
-    size: result.PinSize as number | undefined,
-    filename,
-  };
+function hashBuffer(input: Buffer): string {
+  return createHash('sha256').update(input).digest('hex');
 }
 
 /**
  * POST /api/elevenlabs/clone-voice
  *
- * Clones a contributor's voice from one or more reference audio samples via
- * ElevenLabs Instant Voice Cloning. Returns the provider voiceId, which the
- * marketplace can then bind to a contributor (provenance) and license to agents.
+ * Clones a contributor's voice from reference audio samples through the
+ * configured provider. Returns the provider voiceId plus privacy-preserving
+ * SHA-256 evidence hashes. This is contributor studio evidence only: it does
+ * not create marketplace licensing rights or public generation permission.
  */
 export async function POST(req: NextRequest) {
   try {
@@ -116,7 +48,7 @@ export async function POST(req: NextRequest) {
     const user = requireAuth(req);
 
     // 2. Rate limit (shares the strict ElevenLabs quota bucket).
-    const identifier = getIdentifier(req);
+    const identifier = `${user.address.toLowerCase()}:${getIdentifier(req)}`;
     const rateLimitResult = await rateLimiters.voiceGeneration.check(identifier);
     if (!rateLimitResult.success) {
       return NextResponse.json(
@@ -198,31 +130,28 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 6. Archive reference samples before cloning. Provenance is part of the product,
-    // so cloning fails if the source audio cannot be pinned.
-    let archivedSamples: Awaited<
-      ReturnType<typeof archiveReferenceSampleToIPFS>
-    >[];
-    try {
-      archivedSamples = await Promise.all(
-        files.map((file, index) =>
-          archiveReferenceSampleToIPFS(
-            file,
-            index,
-            user.address,
-            parsed.data.name
-          )
-        )
-      );
-    } catch (archiveError) {
-      console.error('clone-voice IPFS archival error:', archiveError);
-      return NextResponse.json(
-        { success: false, error: 'Failed to archive reference samples to IPFS' },
-        { status: 502 }
-      );
-    }
+    // 6. Build privacy-preserving reference evidence. Raw biometric voice
+    // samples are sent only to the cloning provider for this operation; VOISSS
+    // does not pin them to public IPFS. The hashes let a contributor prove
+    // later that a retained source sample matches the clone evidence without
+    // making the voice sample publicly downloadable.
+    const referenceSamples = await Promise.all(
+      files.map(async (file, index) => {
+        const bytes = Buffer.from(await file.arrayBuffer());
+        return {
+          index,
+          filename: file.name || `voice-clone-sample-${index + 1}`,
+          mimeType: file.type || 'application/octet-stream',
+          sizeBytes: file.size,
+          sha256: hashBuffer(bytes),
+        };
+      })
+    );
+    const referenceEvidenceSha256 = hashBuffer(
+      Buffer.from(referenceSamples.map((sample) => sample.sha256).join(':'), 'utf8')
+    );
 
-    // 7. Clone via ElevenLabs IVC. Tag with the contributor address and archived CIDs.
+    // 7. Clone via ElevenLabs IVC. Tag with the contributor address and compact evidence hashes.
     const apiKey = process.env.ELEVENLABS_API_KEY;
     if (!apiKey) {
       return NextResponse.json(
@@ -242,9 +171,8 @@ export async function POST(req: NextRequest) {
         ...parsed.data.labels,
         contributor: user.address,
         source: 'voisss-studio',
-        referenceIpfsHashes: archivedSamples
-          .map((sample) => sample.hash)
-          .join(','),
+        referenceEvidenceSha256,
+        referenceSampleCount: referenceSamples.length.toString(),
       })
     );
     files.forEach((file, i) => {
@@ -291,7 +219,10 @@ export async function POST(req: NextRequest) {
           voiceId: data.voice_id,
           requiresVerification: Boolean(data.requires_verification),
           contributor: user.address,
-          referenceSamples: archivedSamples,
+          referenceSamples,
+          referenceEvidenceSha256,
+          referenceEvidenceNote:
+            'SHA-256 evidence hashes only; raw reference audio is not published to public IPFS by VOISSS.',
         },
       },
       { status: 201, headers: getRateLimitHeaders(rateLimitResult) }

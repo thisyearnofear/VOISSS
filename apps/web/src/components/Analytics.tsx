@@ -70,23 +70,6 @@ export const trackWalletConnection = (walletType: string) => {
   });
 };
 
-export const trackMissionStart = (missionId: string) => {
-  trackEvent({
-    action: 'mission_start',
-    category: 'socialfi',
-    label: missionId,
-  });
-};
-
-export const trackMissionComplete = (missionId: string, reward: number) => {
-  trackEvent({
-    action: 'mission_complete',
-    category: 'socialfi',
-    label: missionId,
-    value: reward,
-  });
-};
-
 export const trackIPFSUpload = () => {
   trackEvent({
     action: 'ipfs_upload',

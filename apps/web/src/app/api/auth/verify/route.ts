@@ -25,6 +25,14 @@ export async function POST(request: NextRequest) {
       message,
       signature,
       nonce,
+      expectedDomains: [
+        ...new Set(
+          [
+            request.headers.get('host') || new URL(request.url).host,
+            process.env.AUTH_CANONICAL_DOMAIN,
+          ].filter((d): d is string => Boolean(d))
+        ),
+      ],
     });
 
     // Create response with session cookie

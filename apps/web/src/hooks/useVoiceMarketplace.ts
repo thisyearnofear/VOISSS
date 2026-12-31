@@ -20,13 +20,13 @@ export function useVoiceMarketplace() {
       throw new Error('Marketplace contract not deployed');
     }
 
-    const priceWei = parseUnits(priceUSDC, 6); // USDC has 6 decimals
+    const priceAtomicUnits = parseUnits(priceUSDC, 6); // USDC has 6 decimals
 
     const hash = await writeContractAsync({
       address: VOICE_LICENSE_MARKET_ADDRESS,
       abi: VoiceLicenseMarketABI,
       functionName: 'listVoice',
-      args: [voiceId, priceWei, isExclusive],
+      args: [voiceId, priceAtomicUnits, isExclusive],
     });
 
     return hash;
@@ -53,13 +53,13 @@ export function useVoiceMarketplace() {
       throw new Error('Marketplace contract not deployed');
     }
 
-    const priceWei = parseUnits(priceUSDC, 6);
+    const priceAtomicUnits = parseUnits(priceUSDC, 6);
 
     const hash = await writeContractAsync({
       address: VOICE_LICENSE_MARKET_ADDRESS,
       abi: VoiceLicenseMarketABI,
       functionName: 'updateListingPrice',
-      args: [voiceId, priceWei],
+      args: [voiceId, priceAtomicUnits],
     });
 
     return hash;
@@ -170,8 +170,8 @@ export function useLicenseDetails(licenseId?: bigint) {
 }
 
 // Helper to format USDC amounts
-export function formatUSDC(wei: bigint): string {
-  return formatUnits(wei, 6);
+export function formatUSDC(amountAtomicUnits: bigint): string {
+  return formatUnits(amountAtomicUnits, 6);
 }
 
 export function parseUSDC(amount: string): bigint {

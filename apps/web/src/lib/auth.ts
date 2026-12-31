@@ -7,16 +7,27 @@
 
 import { NextRequest } from 'next/server';
 import jwt from 'jsonwebtoken';
+import { createHmac, timingSafeEqual } from 'crypto';
 import { createPublicClient, http } from 'viem';
 import { base } from 'viem/chains';
 
-const AUTH_SECRET = process.env.AUTH_JWT_SECRET || 'VOISSS_DEV_SECRET_DO_NOT_USE_IN_PROD';
-const NONCE_SECRET = process.env.AUTH_NONCE_SECRET || 'VOISSS_NONCE_SECRET_DEV';
+function authSecret(): string {
+  const configured = process.env.AUTH_JWT_SECRET;
+  if (configured) return configured;
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('AUTH_JWT_SECRET must be configured in production');
+  }
+  return 'VOISSS_DEV_SECRET_DO_NOT_USE_IN_PROD';
+}
 
-const AUTH_CONFIG = {
-  secret: AUTH_SECRET,
-  nonceSecret: NONCE_SECRET
-};
+function nonceSecret(): string {
+  const configured = process.env.AUTH_NONCE_SECRET;
+  if (configured) return configured;
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('AUTH_NONCE_SECRET must be configured in production');
+  }
+  return 'VOISSS_NONCE_SECRET_DEV';
+}
 
 // JWT payload for authenticated user
 export interface AuthUser {
@@ -26,21 +37,33 @@ export interface AuthUser {
   exp: number;              // Expires at
 }
 
-// Generate a sealed nonce (stateless, no DB needed)
+// Generate a sealed nonce (stateless, no DB needed). The value is hex-only so
+// it remains acceptable to Sign-In-with-Ethereum wallet implementations.
 export function generateNonce(): string {
   const nonce = crypto.randomUUID().replace(/-/g, '');
-  const sealed = jwt.sign(
-    { nonce, exp: Math.floor(Date.now() / 1000) + 300 }, // 5 min expiry
-    NONCE_SECRET
-  );
-  return sealed;
+  const expiresAt = Math.floor(Date.now() / 1000) + 300; // 5 min expiry
+  const payload = `${nonce}${expiresAt.toString(16).padStart(8, '0')}`;
+  const signature = createHmac('sha256', nonceSecret()).update(payload).digest('hex');
+  return `${payload}${signature}`;
 }
 
-// Verify sealed nonce
+// Verify sealed nonce. Returns the random nonce portion when valid.
 export function verifyNonce(sealedNonce: string): string {
   try {
-    const payload = jwt.verify(sealedNonce, NONCE_SECRET) as { nonce: string; exp: number };
-    return payload.nonce;
+    if (!/^[0-9a-f]{104}$/.test(sealedNonce)) throw new Error('bad format');
+    const payload = sealedNonce.slice(0, 40);
+    const signature = sealedNonce.slice(40);
+    const expected = createHmac('sha256', nonceSecret()).update(payload).digest('hex');
+    const actualBuffer = Buffer.from(signature, 'hex');
+    const expectedBuffer = Buffer.from(expected, 'hex');
+    if (actualBuffer.length !== expectedBuffer.length || !timingSafeEqual(actualBuffer, expectedBuffer)) {
+      throw new Error('bad signature');
+    }
+    const expiresAt = Number.parseInt(payload.slice(32, 40), 16);
+    if (!Number.isFinite(expiresAt) || expiresAt < Math.floor(Date.now() / 1000)) {
+      throw new Error('expired');
+    }
+    return payload.slice(0, 32);
   } catch {
     throw new Error('Invalid or expired nonce');
   }
@@ -66,6 +89,36 @@ Nonce: ${params.nonce}
 Issued At: ${issuedAt}`;
 }
 
+
+export function assertAuthMessageBinding(params: {
+  message: string;
+  nonce: string;
+  expectedDomains: string[];
+}): void {
+  verifyNonce(params.nonce);
+  if (!params.message.includes(params.nonce)) {
+    throw new Error('Message does not contain nonce');
+  }
+
+  // Domain and chain binding matter: without them a signature captured for a
+  // lookalike/phishing surface could be replayed here while the nonce is valid.
+  // Multiple first-party domains are accepted because the production proxy
+  // chain (browser Host vs upstream worker Host) can legitimately differ.
+  const firstLine = params.message.split('\n', 1)[0]?.toLowerCase() || '';
+  const lowerMessage = params.message.toLowerCase();
+  const domainMatches = params.expectedDomains.some((raw) => {
+    const expectedDomain = raw.toLowerCase();
+    return firstLine.startsWith(`${expectedDomain} wants you to sign in with your ethereum account:`)
+      || lowerMessage.includes(`domain: ${expectedDomain}`);
+  });
+  if (!domainMatches) {
+    throw new Error('Message domain does not match this deployment');
+  }
+  if (!lowerMessage.includes(`chain id: ${base.id}`)) {
+    throw new Error(`Message must specify Chain ID: ${base.id}`);
+  }
+}
+
 // Verify signature and create session JWT
 export async function verifySignatureAndCreateSession(params: {
   address: string;
@@ -73,11 +126,13 @@ export async function verifySignatureAndCreateSession(params: {
   message: string;
   signature: string;
   nonce: string;
+  expectedDomains: string[];
 }): Promise<string> {
-  // 1. Verify message contains nonce
-  if (!params.message.includes(params.nonce)) {
-    throw new Error('Message does not contain nonce');
-  }
+  assertAuthMessageBinding({
+    message: params.message,
+    nonce: params.nonce,
+    expectedDomains: params.expectedDomains,
+  });
 
   // 2. Verify signature using viem public client (supports Smart Accounts + EOA)
   const publicClient = createPublicClient({
@@ -104,7 +159,7 @@ export async function verifySignatureAndCreateSession(params: {
       iat: now,
       exp: now + 3600, // 1 hour
     } as AuthUser,
-    AUTH_SECRET
+    authSecret()
   );
 
   return sessionJwt;
@@ -113,7 +168,7 @@ export async function verifySignatureAndCreateSession(params: {
 // Verify session JWT and return user
 export function verifySession(token: string): AuthUser {
   try {
-    return jwt.verify(token, AUTH_SECRET) as AuthUser;
+    return jwt.verify(token, authSecret()) as AuthUser;
   } catch {
     throw new Error('Invalid or expired session');
   }

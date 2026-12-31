@@ -1,5 +1,8 @@
 # Runtime — 30s Loom Script (one take, one product, two tracks)
 
+> **Current status:** archived/reference-only — Historical hackathon demo script. Verify current behavior in AGENT_API.md and GETTING_STARTED.md before reusing any flow.
+
+
 Use this for your `demoFormat: recorded` submission (`videoUrl` is required — Loom / YouTube / X post **with video**). Text-only X post fails validation. Keep it under 35s; judges watch dozens.
 
 ## Setup (30s before you hit record)

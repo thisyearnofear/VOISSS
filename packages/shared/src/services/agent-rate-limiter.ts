@@ -17,7 +17,7 @@ export interface AgentRateLimitConfig {
     burstWindowMs: number;
 
     // Cost-based limits (for voice generation)
-    maxCostPerMinute: bigint; // USDC wei
+    maxCostPerMinute: bigint; // atomic USDC units (6 decimals)
     maxCostPerHour: bigint;
     maxCostPerDay: bigint;
 

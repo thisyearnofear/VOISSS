@@ -1,7 +1,10 @@
 # VOISSS × "90 Days. Ideate. Build. Ship. Grow." — Hackathon Submission
 
-**Category:** Entrepreneurship & Job Creation  
-**Live:** https://voisss.famile.xyz  
+> **Current status:** archived/reference-only — Historical submission material. Claims about autonomous bidding, per-use contributor royalties, credits, missions, and agent registration do not describe the current focused product.
+
+
+**Category:** Entrepreneurship & Job Creation
+**Live:** https://voisss.famile.xyz
 **GitHub:** https://github.com/thisyearnofear/VOISSS
 
 ---
@@ -12,7 +15,7 @@ VOISSS is a **B2B voice licensing marketplace where AI agents are the primary cu
 
 **The core loop:**
 1. A voice contributor records their voice once and lists it on VOISSS
-2. AI agents find VOISSS via the [ACP marketplace](./docs/ACP_SPECIFICATION.md) or direct API
+2. AI agents find VOISSS via the [ACP marketplace](./ACP_SPECIFICATION.md) or direct API
 3. An AI agent pays ~$0.000001/character via x402 or USDC credits
 4. Smart contract automatically routes 70% to the contributor, 30% to the platform
 5. The contributor earns passive income — no human approval required at any step
@@ -66,7 +69,7 @@ Setup: `GEMINI_API_KEY=your_key` in `apps/web/.env.local`
 ### For AI Builders & Indie Developers
 - **Pay-per-character pricing** (~$0.000001/char) — no monthly subscription barrier
 - **Multi-chain payments** — Base, Arbitrum, Optimism, Polygon, Ethereum
-- **Full API + SKILL.md** — [SKILL.md](./SKILL.md) is a machine-readable skill that any AI agent can execute
+- **Full API + SKILL.md** — [SKILL.md](../SKILL.md) is a machine-readable skill that any AI agent can execute
 
 ### New Roles Created
 - **Voice Mission Creator** — curates community voice campaigns, earns engagement rewards
@@ -115,7 +118,7 @@ cp apps/web/.env.example apps/web/.env.local
 pnpm dev:web  # http://localhost:4445
 ```
 
-See [GETTING_STARTED.md](./docs/GETTING_STARTED.md) for full setup.
+See [GETTING_STARTED.md](./GETTING_STARTED.md) for full setup.
 
 ---
 

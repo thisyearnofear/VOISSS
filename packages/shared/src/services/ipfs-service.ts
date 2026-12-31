@@ -117,113 +117,6 @@ export class IPFSService {
   }
 
   /**
-   * Upload encrypted audio file to IPFS for private recordings
-   * Includes additional privacy metadata
-   */
-  async uploadEncryptedAudio(
-    encryptedData: Blob | ArrayBuffer | Uint8Array,
-    metadata: AudioMetadata,
-    privacyMetadata: {
-      encryptionAlgorithm: string;
-      contentId: string;
-      ownerAddress: string;
-    }
-  ): Promise<IPFSUploadResult> {
-    try {
-      console.log(`🔒 Uploading encrypted audio to IPFS...`);
-      console.log(`   Content ID: ${privacyMetadata.contentId}`);
-      console.log(`   Owner: ${privacyMetadata.ownerAddress}`);
-      console.log(`   Encryption: ${privacyMetadata.encryptionAlgorithm}`);
-
-      // Add privacy metadata to the upload
-      const fullMetadata = {
-        ...metadata,
-        privacy: {
-          isPrivate: true,
-          contentId: privacyMetadata.contentId,
-          owner: privacyMetadata.ownerAddress,
-          encryption: privacyMetadata.encryptionAlgorithm,
-          timestamp: new Date().toISOString(),
-        }
-      };
-
-      // Use the standard upload method
-      const result = await this.uploadAudio(encryptedData, fullMetadata);
-
-      console.log(`✅ Encrypted audio uploaded successfully`);
-      console.log(`   IPFS Hash: ${result.hash}`);
-      console.log(`   URL: ${result.url}`);
-
-      return result;
-
-    } catch (error) {
-      console.error('IPFS encrypted upload failed:', error);
-      throw new Error(`Failed to upload encrypted audio: ${error instanceof Error ? error.message : String(error)}`);
-    }
-  }
-
-  /**
-   * Retrieve encrypted audio from IPFS
-   * Includes privacy verification
-   */
-  async retrieveEncryptedAudio(
-    ipfsHash: string,
-    expectedOwner?: string
-  ): Promise<{
-    data: Blob;
-    metadata: AudioMetadata & {
-      privacy?: {
-        isPrivate: boolean;
-        contentId: string;
-        owner: string;
-        encryption: string;
-        timestamp: string;
-      };
-    };
-    accessGranted: boolean;
-  }> {
-    try {
-      console.log(`🔐 Retrieving encrypted audio from IPFS...`);
-      console.log(`   IPFS Hash: ${ipfsHash}`);
-
-      // TODO: Implement actual IPFS retrieval with privacy checks
-      // This would verify ownership and access rights
-
-      // Mock implementation for now
-      const mockData = new Blob(['encrypted-audio-data'], { type: 'audio/mpeg' });
-      const mockMetadata = {
-        filename: 'private-recording.mp3',
-        mimeType: 'audio/mpeg',
-        duration: 120,
-        sampleRate: 44100,
-        privacy: {
-          isPrivate: true,
-          contentId: 'private-' + Math.random().toString(36).substring(2, 15),
-          owner: expectedOwner || '0x' + Math.random().toString(16).substring(2, 42),
-          encryption: 'aes-256',
-          timestamp: new Date().toISOString(),
-        }
-      };
-
-      const accessGranted = !expectedOwner || mockMetadata.privacy?.owner === expectedOwner;
-
-      console.log(`✅ Encrypted audio retrieved`);
-      console.log(`   Access granted: ${accessGranted}`);
-      console.log(`   Owner: ${mockMetadata.privacy?.owner}`);
-
-      return {
-        data: mockData,
-        metadata: mockMetadata,
-        accessGranted
-      };
-
-    } catch (error) {
-      console.error('IPFS encrypted retrieval failed:', error);
-      throw new Error(`Failed to retrieve encrypted audio: ${error instanceof Error ? error.message : String(error)}`);
-    }
-  }
-
-  /**
    * Upload to Pinata (recommended for production)
    */
   private async uploadToPinata(
@@ -465,16 +358,20 @@ export class IPFSService {
  * Create IPFS service instance with environment-based configuration
  */
 export function createIPFSService(): IPFSService {
-  // Try to get config from environment variables
-  // Note: In browser context, only NEXT_PUBLIC_ prefixed vars are accessible
-  const provider = (process.env.NEXT_PUBLIC_IPFS_PROVIDER || 'pinata') as IPFSConfig['provider'];
+  // Pinata credentials are server-only. Do not accept NEXT_PUBLIC_ or
+  // EXPO_PUBLIC_ fallbacks: those values are embedded in client bundles and
+  // turn storage credentials into public write keys. Browser/mobile clients
+  // must upload through an authenticated application endpoint instead.
+  const provider = (process.env.IPFS_PROVIDER || process.env.NEXT_PUBLIC_IPFS_PROVIDER || 'pinata') as IPFSConfig['provider'];
+  if (process.env.NODE_ENV === 'production' && provider !== 'pinata') {
+    throw new Error(`IPFS provider '${provider}' is not valid for paid production generation; use Pinata-backed durable pinning or disable paid generation`);
+  }
 
   const config: IPFSConfig = {
     provider,
-    // Check server-side, Next.js, and Expo environment variables
-    apiKey: process.env.PINATA_API_KEY || process.env.NEXT_PUBLIC_PINATA_API_KEY || process.env.NEXT_PUBLIC_IPFS_API_KEY || process.env.EXPO_PUBLIC_PINATA_API_KEY,
-    apiSecret: process.env.PINATA_API_SECRET || process.env.NEXT_PUBLIC_PINATA_API_SECRET || process.env.NEXT_PUBLIC_IPFS_API_SECRET || process.env.EXPO_PUBLIC_PINATA_API_SECRET,
-    gatewayUrl: process.env.NEXT_PUBLIC_IPFS_GATEWAY_URL,
+    apiKey: process.env.PINATA_API_KEY,
+    apiSecret: process.env.PINATA_API_SECRET,
+    gatewayUrl: process.env.IPFS_GATEWAY_URL || process.env.NEXT_PUBLIC_IPFS_GATEWAY_URL,
   };
 
   // Debug logging to help troubleshoot
@@ -501,13 +398,13 @@ export function createRobustIPFSService(): IPFSService {
     const fallbacks: IPFSConfig['provider'][] = [];
 
     // Add Web3.Storage if we have a token
-    if (process.env.WEB3_STORAGE_TOKEN || process.env.NEXT_PUBLIC_WEB3_STORAGE_TOKEN) {
+    if (process.env.WEB3_STORAGE_TOKEN) {
       fallbacks.push('web3storage');
     }
 
     // Add Infura if we have credentials
-    if ((process.env.INFURA_PROJECT_ID || process.env.NEXT_PUBLIC_INFURA_PROJECT_ID) &&
-      (process.env.INFURA_PROJECT_SECRET || process.env.NEXT_PUBLIC_INFURA_PROJECT_SECRET)) {
+    if (process.env.INFURA_PROJECT_ID &&
+      process.env.INFURA_PROJECT_SECRET) {
       fallbacks.push('infura');
     }
 

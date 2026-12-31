@@ -17,7 +17,7 @@ import { TokenTier } from '../../config/tokenAccess';
 // PAYMENT METHOD ENUMS
 // ============================================================================
 
-export type PaymentMethod = 'credits' | 'tier' | 'x402' | 'dynamic' | 'none';
+export type PaymentMethod = 'credits' | 'tier' | 'x402' | 'none';
 
 export type ServiceType = 
   | 'voice_generation' 
@@ -103,18 +103,9 @@ export const PARTNER_WHITELIST = new Set<string>([
   // Add partner addresses here
 ]);
 
-/**
- * Addresses whitelisted for free platform use (beta testers, owners, etc.)
- * Returns 100% discount regardless of tier.
- */
-export const WHITELISTED_ADDRESSES = new Set([
-  '0xBE857DB4B4bD71a8bf8f50f950eecD7dDe68b85c'.toLowerCase(), // Owner/Platform address
-  '0x55A5705453Ee82c742274154136Fce8149597058'.toLowerCase(), // New Whitelisted Address
-]);
-
 export interface ServiceCost {
   service: ServiceType;
-  baseCost: bigint; // in USDC wei (6 decimals)
+  baseCost: bigint; // in atomic USDC units (6 decimals)
   unit: 'fixed' | 'per_character' | 'per_second' | 'per_request';
   unitCost?: bigint; // for per-unit pricing
   minCost?: bigint;
@@ -205,7 +196,7 @@ export interface PaymentResult {
   success: boolean;
   method: PaymentMethod;
   txHash?: string;
-  remainingCredits?: bigint; // in USDC wei
+  remainingCredits?: bigint; // in atomic USDC units
   tier?: TokenTier;
   baseCost: bigint; // original cost before discount
   cost: bigint; // actual cost paid (after discount)
@@ -235,14 +226,14 @@ export interface PaymentQuote {
 
 export interface AgentCreditAccount {
   address: string;
-  usdcBalance: bigint; // in USDC wei
+  usdcBalance: bigint; // in atomic USDC units
   usdcLocked: bigint;
   totalSpent: bigint;
   lastTopUp: Date | null;
   isActive: boolean;
 }
 
-export type PaymentPreference = 'credits_first' | 'x402_only' | 'tier_if_available' | 'dynamic_first';
+export type PaymentPreference = 'credits_first' | 'x402_only' | 'tier_if_available';
 
 // ============================================================================
 // X402-SPECIFIC TYPES
@@ -296,8 +287,8 @@ export const PaymentQuoteSchema = z.object({
   estimatedCost: z.string(), // bigint as string
   unitCost: z.string(),
   discountPercent: z.number(),
-  availableMethods: z.array(z.enum(['credits', 'tier', 'x402', 'dynamic', 'none'])),
-  recommendedMethod: z.enum(['credits', 'tier', 'x402', 'dynamic', 'none']),
+  availableMethods: z.array(z.enum(['credits', 'tier', 'x402', 'none'])),
+  recommendedMethod: z.enum(['credits', 'tier', 'x402', 'none']),
   creditsAvailable: z.string().optional(),
   currentTier: z.enum(['none', 'basic', 'pro', 'premium']).optional(),
   tierCoversService: z.boolean().optional(),
@@ -308,13 +299,15 @@ export const PaymentQuoteSchema = z.object({
 // ============================================================================
 
 /**
- * Calculate service cost in USDC wei
+ * Calculate service cost in USDC atomic units (6 decimals).
+ * The optional address parameter is retained for API compatibility with older
+ * callers, but hardcoded free-use allowlists have been removed.
  */
 export function calculateServiceCost(
   service: ServiceType,
   quantity: number,
   tier: TokenTier = 'none',
-  address?: string
+  _address?: string
 ): { baseCost: bigint; discountedCost: bigint; discountPercent: number } {
   const config = SERVICE_COSTS[service];
   if (!config) return { baseCost: 0n, discountedCost: 0n, discountPercent: 0 };
@@ -333,15 +326,6 @@ export function calculateServiceCost(
     cost = config.maxCost;
   }
 
-  // Check whitelist first (100% discount)
-  if (address && WHITELISTED_ADDRESSES.has(address.toLowerCase())) {
-    return {
-      baseCost: cost,
-      discountedCost: 0n,
-      discountPercent: 100,
-    };
-  }
-
   // Apply discount based on tier
   const discountRate = TIER_DISCOUNTS[tier];
   const discountAmount = (cost * BigInt(Math.floor(discountRate * 100))) / 100n;
@@ -355,7 +339,7 @@ export function calculateServiceCost(
 }
 
 /**
- * Format USDC amount for display (wei to decimal)
+ * Format USDC amount for display (atomic units to decimal)
  */
 export function formatUSDC(amount: bigint): string {
   const divisor = BigInt(10) ** BigInt(USDC_DECIMALS);
@@ -371,7 +355,7 @@ export function formatUSDC(amount: bigint): string {
 }
 
 /**
- * Parse USDC amount from decimal string to wei
+ * Parse USDC amount from decimal string to atomic units
  */
 export function parseUSDC(amount: string): bigint {
   const [whole, fraction = ''] = amount.split('.');
@@ -380,7 +364,7 @@ export function parseUSDC(amount: string): bigint {
 }
 
 /**
- * Convert price string (e.g., "$0.01") to USDC wei
+ * Convert price string (e.g., "$0.01") to atomic USDC units
  */
 export function priceStringToUSDC(price: string): bigint {
   const match = price.match(/\$?([\d.]+)/);

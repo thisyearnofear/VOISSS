@@ -122,10 +122,9 @@ export default function Nav() {
   // One funnel, four surfaces: discover → generate → sell → build.
   const navLinks = [
     { href: "/marketplace", label: "Discover", className: "text-white hover:text-[#EAFF6A] transition-colors text-sm font-bold uppercase tracking-wider" },
-    { href: "/generate", label: "Generate", className: "text-gray-400 hover:text-white transition-colors text-sm font-medium" },
-    { href: "/sell", label: "Sell", className: "text-gray-400 hover:text-white transition-colors text-sm font-medium" },
-    { href: "/developers", label: "API", className: "text-gray-400 hover:text-white transition-colors text-sm font-medium" },
-    { href: "/benchmarks", label: "Benchmarks", className: "text-gray-400 hover:text-white transition-colors text-sm font-medium" },
+    { href: "/generate", label: "Workspace", className: "text-gray-400 hover:text-white transition-colors text-sm font-medium" },
+    { href: "/sell", label: "Contributors", className: "text-gray-400 hover:text-white transition-colors text-sm font-medium" },
+    { href: "/developers", label: "Developers", className: "text-gray-400 hover:text-white transition-colors text-sm font-medium" },
   ];
 
   return (
@@ -184,7 +183,7 @@ export default function Nav() {
                     href="/sell"
                     className="px-4 py-2 bg-gradient-to-r from-[#D6FF2A] to-[#EAFF6A] rounded-lg text-[#0A0E1A] text-sm font-medium hover:from-[#C2EB22] hover:to-[#C2EB22] transition-all duration-200 shadow-lg hover:shadow-purple-500/25"
                   >
-                    Start Recording
+                    Contribute voice
                   </Link>
                   <button
                     onClick={() => (isAuthenticated ? void 0 : setShowConnect(true))}
@@ -300,13 +299,7 @@ export default function Nav() {
                       <div className="text-white font-mono text-xs break-all leading-relaxed mb-2">
                         {universalAddress}
                       </div>
-                      <div className="flex items-center gap-2 text-xs">
-                        <span className="text-gray-400">Spend Permission:</span>
-                        <span className="text-green-400">
-                          Active
-                        </span>
-                        </div>
-                        <div className="flex items-center gap-2 text-xs mt-1">
+                      <div className="flex items-center gap-2 text-xs mt-1">
                         <span className="text-gray-400">Status:</span>
                         <span className="text-gray-300">{baseAccountStatus}</span>
                         </div>
@@ -430,7 +423,7 @@ export default function Nav() {
                     onClick={() => setShowMobileMenu(false)}
                     className="block w-full text-center px-6 py-3 bg-gradient-to-r from-[#D6FF2A] to-[#EAFF6A] rounded-lg text-[#0A0E1A] font-semibold hover:from-[#C2EB22] hover:to-[#C2EB22] transition-all"
                   >
-                    Start Recording
+                    Contribute voice
                   </Link>
                   <button
                     onClick={() => {

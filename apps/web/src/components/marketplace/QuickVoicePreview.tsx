@@ -1,10 +1,8 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
-import { Play, Loader2, Sparkles, MessageSquare, Share2 } from "lucide-react";
+import React, { useState, useEffect } from "react";
+import { Play, Loader2, Sparkles, MessageSquare } from "lucide-react";
 import confetti from "canvas-confetti";
-import { SocialShare, type ShareableRecording } from "@voisss/ui";
-import { useAuth } from "../../contexts/AuthContext";
 import { PRODUCT_TAGLINE } from "@voisss/shared";
 import { pulseVoice } from "@/lib/terrain-bus";
 import {
@@ -12,6 +10,7 @@ import {
   useListeningRoom,
 } from "@/contexts/ListeningRoomContext";
 import type { ListeningTrack } from "@/lib/listening-player";
+import { readPreviewResponse } from "@/lib/listening-preview";
 import Link from "next/link";
 
 interface MarketplaceVoice {
@@ -46,7 +45,6 @@ const DEMO_VOICES: MarketplaceVoice[] = [
 ];
 
 export default function QuickVoicePreview() {
-  const { address } = useAuth();
   const [text, setText] = useState(PRODUCT_TAGLINE);
   const [voices, setVoices] = useState<MarketplaceVoice[]>([]);
   const [selectedVoice, setSelectedVoice] = useState<MarketplaceVoice | null>(null);
@@ -61,17 +59,6 @@ export default function QuickVoicePreview() {
 
   // The playground result is a shared-player generation track — audible here
   // *and* the persistent player bar.
-
-  const shareRecording = useMemo<ShareableRecording | null>(() => {
-    if (!selectedVoice) return null;
-    const tone = selectedVoice.voiceProfile.tone || "Voice";
-    return {
-      id: selectedVoice.id,
-      title: `I just synthesized speech with a ${tone} voice on VOISSS`,
-      duration: 0,
-      createdAt: new Date().toISOString(),
-    };
-  }, [selectedVoice]);
 
   // Load voices: marketplace index first, fall back to curated demo voices
   useEffect(() => {
@@ -151,15 +138,13 @@ export default function QuickVoicePreview() {
         body: JSON.stringify({
           text: text || "Hello from VOISSS.",
           voiceId: selectedVoice.contractVoiceId || selectedVoice.id,
-          agentAddress: "0x0000000000000000000000000000000000000000", // Required for validation, but ignored for previews
           preview: true,
         }),
       });
 
-      const data = await response.json();
-
-      if (data.success && data.data?.audioUrl) {
-        const url = data.data.audioUrl as string;
+      if (response.ok && response.headers.get("content-type")?.includes("audio")) {
+        const preview = await readPreviewResponse(response, new AbortController().signal);
+        const url = preview.url;
         setSynthUrl((prev) => {
           if (prev?.startsWith("blob:") && prev !== url) {
             try {
@@ -195,7 +180,8 @@ export default function QuickVoicePreview() {
           });
         }
       } else {
-        const errorMessage = data.error || "Failed to generate preview.";
+        const data = await response.json().catch(() => null);
+        const errorMessage = data?.error || "Failed to generate preview.";
         
         // Use a more user-friendly message for verification or payment errors
         if (errorMessage.includes("verification required")) {
@@ -340,33 +326,6 @@ export default function QuickVoicePreview() {
             )}
           </button>
         </div>
-
-        {/* Share Card — appears after first synthesis */}
-        {hasSynthesized && shareRecording && (
-            <div className="overflow-hidden">
-              <div className="bg-gradient-to-br from-blue-600/10 to-purple-600/10 border border-white/10 rounded-xl p-5 space-y-4">
-                <div className="flex items-center gap-2 text-white font-semibold">
-                  <Share2 className="w-4 h-4 text-blue-400" />
-                  Share this voice
-                </div>
-                <p className="text-xs text-gray-400">
-                  Loved the {selectedVoice?.voiceProfile.tone || "voice"}? Share it and earn referral rewards.
-                </p>
-                <SocialShare
-                  recording={shareRecording}
-                  userId={address || undefined}
-                  generateReferralCode={async (userId: string, recordingId: string) => {
-                    const hash = btoa(`${userId}:${recordingId}`).slice(0, 8);
-                    return hash;
-                  }}
-                  onShare={(platform: string, url: string) => {
-                    console.log(`Shared to ${platform}:`, url);
-                  }}
-                  className="justify-center"
-                />
-              </div>
-            </div>
-          )}
 
         <p className="text-center text-[10px] text-gray-500 uppercase tracking-widest font-medium">
           Powered by VOISSS x402 Protocol • Gasless Preview

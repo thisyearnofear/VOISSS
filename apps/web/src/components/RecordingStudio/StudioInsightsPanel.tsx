@@ -36,7 +36,7 @@ interface StudioInsightsPanelProps {
 }
 
 interface HumanityCertificate {
-  status: "verified-human" | "review-needed" | "uncertain";
+  status: "human-like" | "review-needed" | "uncertain";
   badge: string;
   confidence: number;
   verdict: string;
@@ -151,6 +151,9 @@ export default function StudioInsightsPanel({
     setTranscript(null);
     setShowPipeline(true);
     setPipelineSteps(INITIAL_STEPS.map((s) => ({ ...s })));
+    setArkivSaveStatus("idle");
+    setArkivResult(null);
+    setArkivSaveError(null);
 
     try {
       const formData = new FormData();
@@ -159,6 +162,7 @@ export default function StudioInsightsPanel({
       const response = await fetch("/api/studio-insights/stream", {
         method: "POST",
         body: formData,
+        credentials: "include",
       });
 
       if (!response.ok) {
@@ -230,55 +234,6 @@ export default function StudioInsightsPanel({
                   setTranscript(parsed.transcript);
                 }
 
-                // Auto-save to Arkiv if wallet is connected
-                if (ownerAddress && parsed.insights) {
-                  (async () => {
-                    setArkivSaveStatus("saving");
-                    setArkivSaveError(null);
-                    try {
-                      const insightResult = await saveVoiceInsight(
-                        {
-                          transcript: parsed.transcript || "",
-                          title: parsed.insights.title,
-                          summary: parsed.insights.summary,
-                          tags: parsed.insights.tags,
-                          actionItems: parsed.insights.actionItems,
-                          provider: parsed.provider,
-                          model: parsed.model,
-                          mode: parsed.mode,
-                        },
-                        ownerAddress
-                      );
-
-                      let certResult:
-                        | { entityKey: string; txHash: string }
-                        | undefined;
-                      if (parsed.humanityCertificate) {
-                        certResult = await saveHumanityCertificate(
-                          parsed.humanityCertificate,
-                          insightResult.entityKey,
-                          ownerAddress
-                        );
-                      }
-
-                      setArkivResult({
-                        insightKey: insightResult.entityKey,
-                        insightTx: insightResult.txHash,
-                        certKey: certResult?.entityKey,
-                        certTx: certResult?.txHash,
-                      });
-                      setArkivSaveStatus("saved");
-                    } catch (arkivErr) {
-                      console.error("Arkiv save failed:", arkivErr);
-                      setArkivSaveStatus("error");
-                      setArkivSaveError(
-                        arkivErr instanceof Error
-                          ? arkivErr.message
-                          : "Failed to archive to Arkiv"
-                      );
-                    }
-                  })();
-                }
                 break;
 
               case "error":
@@ -318,6 +273,51 @@ export default function StudioInsightsPanel({
       provider: insights.provider,
       model: insights.model,
     });
+  };
+
+  const handleArchiveToArkiv = async () => {
+    if (!insights || !ownerAddress || arkivSaveStatus === "saving") return;
+
+    setArkivSaveStatus("saving");
+    setArkivSaveError(null);
+    try {
+      const insightResult = await saveVoiceInsight(
+        {
+          transcript: insights.transcript || transcript || "",
+          title: insights.title,
+          summary: insights.summary,
+          tags: insights.tags,
+          actionItems: insights.actionItems,
+          provider: insights.provider,
+          model: insights.model,
+          mode: insights.mode,
+        },
+        ownerAddress
+      );
+
+      let certResult: { entityKey: string; txHash: string } | undefined;
+      if (insights.humanityCertificate) {
+        certResult = await saveHumanityCertificate(
+          insights.humanityCertificate,
+          insightResult.entityKey,
+          ownerAddress
+        );
+      }
+
+      setArkivResult({
+        insightKey: insightResult.entityKey,
+        insightTx: insightResult.txHash,
+        certKey: certResult?.entityKey,
+        certTx: certResult?.txHash,
+      });
+      setArkivSaveStatus("saved");
+    } catch (arkivErr) {
+      console.error("Arkiv save failed:", arkivErr);
+      setArkivSaveStatus("error");
+      setArkivSaveError(
+        arkivErr instanceof Error ? arkivErr.message : "Failed to archive to Arkiv"
+      );
+    }
   };
 
   const activeSteps = pipelineSteps.filter((s) => s.status !== "pending" || isLoading);
@@ -432,7 +432,7 @@ export default function StudioInsightsPanel({
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             <div className="md:col-span-2 bg-gray-900/30 p-5 rounded-2xl border border-white/5">
               <h4 className="text-gray-500 text-[10px] font-black uppercase tracking-widest mb-2 flex items-center gap-2">
-                <FileText className="w-3 h-3" /> Suggested Viral Title
+                <FileText className="w-3 h-3" /> Suggested publishing title
               </h4>
               <p className="text-white text-xl font-bold leading-tight">
                 {insights.title}
@@ -470,13 +470,13 @@ export default function StudioInsightsPanel({
 
           <div className="bg-gradient-to-br from-indigo-900/10 to-purple-900/10 p-6 rounded-2xl border border-indigo-500/10">
             <h4 className="text-indigo-400 text-[10px] font-black uppercase tracking-widest mb-4 flex items-center gap-2">
-              <MessageSquare className="w-3 h-3" /> Social Platform Captions
+              <MessageSquare className="w-3 h-3" /> Publishing and licensing next steps
             </h4>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {insights.actionItems[0] && (
                 <div className="bg-black/20 p-3 rounded-lg border border-white/5 group/caption relative">
                   <span className="absolute top-2 right-2 text-[8px] font-bold text-gray-600 group-hover/caption:text-sky-400 transition-colors">
-                    X / FARCASTER
+                    METADATA
                   </span>
                   <p className="text-gray-300 text-xs italic">
                     &ldquo;{insights.actionItems[0]}&rdquo;
@@ -486,7 +486,7 @@ export default function StudioInsightsPanel({
               {insights.actionItems[1] && (
                 <div className="bg-black/20 p-3 rounded-lg border border-white/5 group/caption relative">
                   <span className="absolute top-2 right-2 text-[8px] font-bold text-gray-600 group-hover/caption:text-pink-400 transition-colors">
-                    TIKTOK / REELS
+                    RIGHTS / LICENSING
                   </span>
                   <p className="text-gray-300 text-xs italic">
                     &ldquo;{insights.actionItems[1]}&rdquo;
@@ -501,13 +501,16 @@ export default function StudioInsightsPanel({
               <div className="flex items-start justify-between gap-4 mb-4">
                 <div>
                   <h4 className="text-emerald-300 text-[10px] font-black uppercase tracking-widest mb-2">
-                    Humanity Certificate
+                    Human-likeness assessment
                   </h4>
                   <p className="text-white text-lg font-bold">
                     {insights.humanityCertificate.badge}
                   </p>
                   <p className="text-sm text-emerald-100/80 mt-1">
                     {insights.humanityCertificate.verdict}
+                  </p>
+                  <p className="mt-2 text-xs leading-relaxed text-emerald-100/60">
+                    Automated signal only — it does not verify identity, consent, ownership, or licensing rights.
                   </p>
                 </div>
                 <div className="text-right">
@@ -573,9 +576,18 @@ export default function StudioInsightsPanel({
                 </div>
                 <div className="flex-1">
                   {arkivSaveStatus === "idle" && (
-                    <p className="text-xs text-gray-500">
-                      Ready to archive insights to Arkiv Braga Testnet
-                    </p>
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="text-xs text-gray-500">
+                        Optional: archive this analysis to Arkiv Braga Testnet. Nothing is written automatically.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={handleArchiveToArkiv}
+                        className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition-colors"
+                      >
+                        Archive analysis
+                      </button>
+                    </div>
                   )}
                   {arkivSaveStatus === "saving" && (
                     <div className="flex items-center gap-2">
@@ -610,7 +622,7 @@ export default function StudioInsightsPanel({
                             rel="noopener noreferrer"
                             className="inline-flex items-center gap-1 text-[10px] text-emerald-400 hover:text-emerald-300 underline underline-offset-2"
                           >
-                            Certificate Tx
+                            Assessment Tx
                             <ExternalLink className="w-2.5 h-2.5" />
                           </a>
                         )}

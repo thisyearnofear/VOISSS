@@ -1,57 +1,81 @@
 /**
  * WebMCP Integration for VOISSS
  *
- * Exposes voice marketplace tools to AI agents running in the browser.
- * Two modes:
- *  - Native: document.modelContext (Chrome 149+ Origin Trial, ChatGPT browser)
- *  - Polyfill: loads from demos/shared/webmcp-polyfill.js if native not available
- *
- * Tools registered:
- *  1. list_voices — browse voices with filters
- *  2. play_voice_sample — play audio for a voice
- *  3. get_voice_details — full info for a specific voice
- *  4. license_voice — open license checkout
- *  5. vocalize — generate speech from text
+ * Exposes honest, browser-local voice marketplace tools to AI agents. The
+ * tools mirror the real product semantics:
+ *  - catalog voices are split between provider generation inventory and
+ *    contributor license inventory;
+ *  - previews are ephemeral audio/mpeg streams capped by the browser budget;
+ *  - license purchase is prepared for wallet execution, never fake-completed;
+ *  - paid generation returns license manifest/receipt evidence.
  */
 
 // ---------------------------------------------------------------------------
-// Polyfill: load Google's WebMCP polyfill if native support is absent
+// Native WebMCP only. No third-party polyfill is currently bundled; unsupported
+// browsers simply skip registration rather than executing missing/remote code.
 // ---------------------------------------------------------------------------
 
-async function loadPolyfill(): Promise<void> {
-  if (typeof window !== 'undefined' && (window as any).document?.modelContext) {
-    return; // native support already present
-  }
-
-  try {
-    const res = await fetch('/webmcp-polyfill.js');
-    if (res.ok) {
-      const text = await res.text();
-      // eslint-disable-next-line no-eval
-      eval(text);
-    }
-  } catch {
-    // Polyfill not available — native API will be undefined and tools
-    // won't register. This is fine; non-WebMCP browsers just see normal UI.
-    console.warn('[VOISSS WebMCP] Polyfill not found — tools won\'t register');
-  }
+interface MarketplaceApiVoice {
+  id: string;
+  contractVoiceId?: string;
+  metadata?: { title?: string };
+  voiceProfile?: {
+    tone?: string;
+    language?: string;
+    accent?: string;
+    tags?: string[];
+  };
+  price?: string;
+  licenseType?: 'exclusive' | 'non-exclusive';
+  contributorAddress?: string;
+  source?: 'platform';
+  sampleUrl?: string;
+  licenseManifestUrl?: string;
+  licenseTerms?: Record<string, unknown>;
 }
 
-// ---------------------------------------------------------------------------
-// Tool definitions
-// ---------------------------------------------------------------------------
-
-interface Voice {
+interface VoiceToolResult {
   id: string;
+  contractVoiceId?: string;
   name: string;
-  description: string;
-  tags: string[];
-  price: string;
-  previewUrl: string;
+  source: 'platform' | 'contributor';
+  generationEnabled: boolean;
+  rightsModel: 'provider_terms' | 'contributor_license';
   tone?: string;
   language?: string;
+  accent?: string;
+  tags: string[];
   licenseType?: string;
+  priceUsdcAtomic?: string;
   contributor?: string;
+  previewUrl?: string;
+  manifestUrl: string;
+  detailUrl: string;
+}
+
+function toToolVoice(voice: MarketplaceApiVoice): VoiceToolResult {
+  const isPlatform = voice.source === 'platform';
+  const manifestUrl =
+    voice.licenseManifestUrl ||
+    `/api/licenses/manifest?voiceId=${encodeURIComponent(voice.contractVoiceId || voice.id)}`;
+  return {
+    id: voice.id,
+    contractVoiceId: voice.contractVoiceId,
+    name: voice.metadata?.title || voice.id,
+    source: isPlatform ? 'platform' : 'contributor',
+    generationEnabled: isPlatform,
+    rightsModel: isPlatform ? 'provider_terms' : 'contributor_license',
+    tone: voice.voiceProfile?.tone,
+    language: voice.voiceProfile?.language,
+    accent: voice.voiceProfile?.accent,
+    tags: voice.voiceProfile?.tags || [],
+    licenseType: voice.licenseType,
+    priceUsdcAtomic: isPlatform ? undefined : voice.price,
+    contributor: isPlatform ? undefined : voice.contributorAddress,
+    previewUrl: voice.sampleUrl,
+    manifestUrl,
+    detailUrl: `/marketplace/voices/${encodeURIComponent(voice.id)}`,
+  };
 }
 
 function buildFilterParams(filters: Record<string, string | undefined>): string {
@@ -63,37 +87,36 @@ function buildFilterParams(filters: Record<string, string | undefined>): string 
   return qs ? `/api/marketplace/voices?${qs}` : '/api/marketplace/voices';
 }
 
-function findVoiceById(voices: Voice[], id: string): Voice | undefined {
-  return voices.find((v) => v.id === id || v.id.replace('voice_', '') === id);
-}
-
-async function fetchVoices(filters?: Record<string, string | undefined>): Promise<Voice[]> {
+async function fetchVoices(filters?: Record<string, string | undefined>): Promise<VoiceToolResult[]> {
   const res = await fetch(buildFilterParams(filters ?? {}));
   const data = await res.json();
-  return data.success ? data.data.voices : [];
+  if (!res.ok || !data.success) throw new Error(data.error || `Voice catalog failed (${res.status})`);
+  return ((data.data?.voices || []) as MarketplaceApiVoice[]).map(toToolVoice);
 }
 
-// ---------------------------------------------------------------------------
-// Register all tools
-// ---------------------------------------------------------------------------
+function findVoice(voices: VoiceToolResult[], id: string): VoiceToolResult | undefined {
+  const normalized = id.replace(/^voice_/, '');
+  return voices.find(
+    (voice) =>
+      voice.id === id ||
+      voice.contractVoiceId === id ||
+      voice.contractVoiceId === normalized ||
+      voice.id === `voice_${normalized}` ||
+      voice.id === `platform_${id}`
+  );
+}
 
 export async function initWebMCP(): Promise<void> {
-  // Load polyfill if needed (only on client)
-  if (typeof window !== 'undefined') {
-    await loadPolyfill();
-  }
-
   const ctx = typeof window !== 'undefined' ? (window.document as any).modelContext : undefined;
   if (!ctx) {
     console.debug('[VOISSS WebMCP] No modelContext available — skipping tool registration');
     return;
   }
 
-  // 1. list_voices
   await ctx.registerTool({
     name: 'list_voices',
     description:
-      'Browse available human voices on the VOISSS voice licensing marketplace. Returns voice ID, name, description, tags, tone, language, monthly price, and a preview audio URL. Supports filtering by language code (e.g. "en"), tone (professional, casual, friendly, deep, energetic, calm), and license type (exclusive or non-exclusive).',
+      'Browse VOISSS voice inventory. Results explicitly separate generation-enabled provider catalog voices (provider_terms) from contributor license listings (contributor_license). Returns manifest and detail URLs so agents can inspect rights instead of inferring them.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -106,7 +129,7 @@ export async function initWebMCP(): Promise<void> {
         licenseType: {
           type: 'string',
           enum: ['exclusive', 'non-exclusive'],
-          description: 'License type to filter by',
+          description: 'Contributor license type to filter by',
         },
       },
     },
@@ -124,132 +147,158 @@ export async function initWebMCP(): Promise<void> {
     },
   });
 
-  // 2. play_voice_sample
   await ctx.registerTool({
     name: 'play_voice_sample',
     description:
-      'Play the voice sample audio for a specific VOISSS voice in the browser. Shows the audio player UI with the selected voice. Use this to let the user hear a voice before deciding to license or generate speech.',
+      'Resolve the sample/detail URL for a voice. This tool does not bypass the shared browser player; if the sample is not already visible, it returns the canonical detail page where the user can play it.',
     inputSchema: {
       type: 'object',
       required: ['voiceId'],
       properties: {
-        voiceId: { type: 'string', description: 'The VOISSS voice ID (e.g. voice_21m00Tcm4TlvDq8ikWAM)' },
+        voiceId: { type: 'string', description: 'VOISSS voice id or contract voice id' },
       },
     },
     async execute(params: { voiceId: string }) {
-      const { voiceId } = params;
-      // Try to find and play the audio element on the marketplace page
-      const audioEl = document.querySelector(`audio[data-voice-id="${voiceId}"]`) as HTMLAudioElement | null;
-      if (audioEl) {
-        await audioEl.play();
-        return { status: 'playing', voiceId, audioElement: audioEl.outerHTML };
+      try {
+        const voices = await fetchVoices();
+        const voice = findVoice(voices, params.voiceId);
+        if (!voice) return { status: 'not_found', voiceId: params.voiceId };
+        return {
+          status: voice.previewUrl ? 'sample_available' : 'sample_unavailable',
+          voice,
+          detailUrl: voice.detailUrl,
+          note: 'Open detailUrl to use the shared VOISSS player and inspect rights context.',
+        };
+      } catch (err) {
+        return { error: 'sample_lookup_failed', details: String(err) };
       }
-      // Fallback: navigate to the voice card section and try to play
-      return {
-        status: 'not_found',
-        voiceId,
-        note: 'Voice sample not found on current page. Navigate to the marketplace page to see voice samples.',
-      };
     },
   });
 
-  // 3. get_voice_details
   await ctx.registerTool({
     name: 'get_voice_details',
     description:
-      'Get detailed information about a specific VOISSS voice including tags, description, pricing, license terms, and contributor info. Use this after list_voices to get full details about a particular voice.',
+      'Get detailed voice information including source, generation capability, license type, contributor address when present, and the machine-readable license manifest URL.',
     inputSchema: {
       type: 'object',
       required: ['voiceId'],
       properties: {
-        voiceId: { type: 'string', description: 'The VOISSS voice ID' },
+        voiceId: { type: 'string', description: 'VOISSS voice id or contract voice id' },
       },
     },
     async execute(params: { voiceId: string }) {
-      const { voiceId } = params;
       try {
         const voices = await fetchVoices();
-        const voice = findVoiceById(voices, voiceId);
+        const voice = findVoice(voices, params.voiceId);
         if (voice) return voice;
-        return { error: 'Voice not found', voiceId };
+        return { error: 'Voice not found', voiceId: params.voiceId };
       } catch (err) {
         return { error: 'Failed to fetch voice details', details: String(err) };
       }
     },
   });
 
-  // 4. license_voice
   await ctx.registerTool({
     name: 'license_voice',
     description:
-      'Request a license for a VOISSS voice. Opens the license checkout flow on the marketplace page. Non-exclusive licenses cost $49 USD, exclusive licenses cost $490 USD. The agent should confirm with the user before calling this.',
+      'Prepare an on-chain contributor license purchase through VoiceLicenseMarket. Returns exact USDC approve and purchaseLicense transactions for the licensee wallet. This tool never marks a license complete without wallet execution. Provider catalog voices are not contributor license inventory.',
     inputSchema: {
       type: 'object',
-      required: ['voiceId', 'licenseType'],
+      required: ['voiceId', 'licenseeAddress'],
       properties: {
-        voiceId: { type: 'string', description: 'The VOISSS voice ID to license' },
-        licenseType: { type: 'string', enum: ['exclusive', 'non-exclusive'], description: 'Type of license' },
+        voiceId: { type: 'string', description: 'Numeric on-chain contributor voice id or VOISSS voice id' },
+        licenseeAddress: { type: 'string', description: '0x wallet that will execute the purchase and become licensee' },
+        licenseType: { type: 'string', enum: ['exclusive', 'non-exclusive'], description: 'Must match the listing type when supplied' },
       },
     },
-    async execute(params: { voiceId: string; licenseType: 'exclusive' | 'non-exclusive' }) {
-      const { voiceId, licenseType } = params;
-      const price = licenseType === 'exclusive' ? '$490' : '$49';
-      return {
-        status: 'checkout_opened',
-        voiceId,
-        licenseType,
-        price,
-        note: 'Navigate to the VOISSS marketplace to complete the license purchase.',
-        url: `/marketplace?voiceId=${encodeURIComponent(voiceId)}&licenseType=${encodeURIComponent(licenseType)}`,
-      };
+    async execute(params: { voiceId: string; licenseeAddress: string; licenseType?: 'exclusive' | 'non-exclusive' }) {
+      try {
+        const res = await fetch('/api/marketplace/license/prepare', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(params),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          return { error: 'license_preparation_failed', status: res.status, details: data.error || data };
+        }
+        return {
+          ...data.data,
+          executionNote: 'Ask the user/agent wallet to execute the returned transactions in order. Verify the purchase transaction on Base before treating the license as active.',
+        };
+      } catch (err) {
+        return { error: 'license_preparation_failed', details: String(err) };
+      }
     },
   });
 
-  // 5. vocalize
   await ctx.registerTool({
     name: 'vocalize',
     description:
-      'Generate speech from text using a VOISSS voice. Returns an audio URL and recording ID. Free for preview (up to 30 seconds, preview:true). Paid generation requires payment via the VOISSS payment flow. Use this after selecting a voice from list_voices.',
+      'Generate speech from text. preview:true returns ephemeral audio/mpeg as a browser object URL, is limited to 500 characters, and shares the browser preview budget. Non-preview generation is paid through x402 and returns audio plus license manifest/receipt evidence; without payment this tool returns the payment requirements instead of pretending success.',
     inputSchema: {
       type: 'object',
       required: ['text', 'voiceId'],
       properties: {
-        text: { type: 'string', description: 'Text content to convert to speech (max 5000 chars)' },
-        voiceId: { type: 'string', description: 'The VOISSS voice ID to use for synthesis' },
-        preview: {
-          type: 'boolean',
-          description: 'If true, generate a free 30-second preview without payment',
-          default: false,
-        },
+        text: { type: 'string', description: 'Text to synthesize. Browser previews are capped at 500 characters.' },
+        voiceId: { type: 'string', description: 'Generation-enabled provider voice id' },
+        agentAddress: { type: 'string', description: '0x payer/agent address for paid generation only; never send this for previews' },
+        preview: { type: 'boolean', description: 'Use the free ephemeral browser preview path', default: true },
       },
     },
-    async execute(params: { text: string; voiceId: string; preview?: boolean }) {
-      const { text, voiceId, preview } = params;
+    async execute(params: { text: string; voiceId: string; agentAddress?: string; preview?: boolean }) {
+      const preview = params.preview !== false;
+      if (preview && params.text.length > 500) {
+        return { error: 'preview_too_long', details: 'Browser previews are limited to 500 characters.' };
+      }
       try {
         const res = await fetch('/api/agents/vocalize', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text, voiceId, preview }),
+          body: JSON.stringify({
+            text: params.text,
+            voiceId: params.voiceId,
+            ...(preview ? {} : params.agentAddress ? { agentAddress: params.agentAddress } : {}),
+            preview,
+          }),
         });
-        const data = await res.json();
 
-        if (res.status === 402) {
-          return { error: 'payment_required', details: data.payment };
-        }
-        if (data.success) {
+        if (preview && res.ok && (res.headers.get('content-type') || '').includes('audio/')) {
+          const blob = await res.blob();
+          const objectUrl = URL.createObjectURL(blob);
           return {
+            status: 'preview_ready',
+            audioUrl: objectUrl,
+            ephemeral: true,
+            recordingId: res.headers.get('x-voisss-recording-id'),
+            model: res.headers.get('x-voisss-model'),
+            note: 'Preview audio is ephemeral and does not include a paid license receipt.',
+          };
+        }
+
+        const data = await res.json().catch(() => null);
+        if (res.status === 402) {
+          return {
+            error: 'payment_required',
+            requirements: data?.accepts || (data?.requirements ? [data.requirements] : []),
+            note: 'Sign the x402 payment with the payer wallet and retry with X-PAYMENT. Do not treat this as completed generation.',
+          };
+        }
+        if (res.ok && data?.success) {
+          return {
+            status: 'generated',
             audioUrl: data.data.audioUrl,
             cost: data.data.cost,
             recordingId: data.data.recordingId,
-            preview: !!preview,
+            license: data.data.license,
           };
         }
-        return { error: 'generation_failed', details: data.error };
+        return { error: 'generation_failed', status: res.status, details: data?.error || data || res.statusText };
       } catch (err) {
         return { error: 'generation_failed', details: String(err) };
       }
     },
   });
 
-  console.info('[VOISSS WebMCP] 5 tools registered successfully');
+  console.info('[VOISSS WebMCP] 5 honest tools registered successfully');
 }

@@ -8,8 +8,7 @@ export function getConfig() {
   // 1) Injected (MetaMask / Rabby / Brave / Phantom) — browse-first users, zero friction
   connectors.push(injected());
 
-  // 2) Coinbase Smart Wallet — preference "all" so Base stays primary, not gate.
-  //    Users get Sub Accounts as an opt-in upgrade, not a requirement.
+  // 2) Coinbase Smart Wallet — preference "all" so Base stays primary, not a browsing gate.
   try {
     connectors.push(
       coinbaseWallet({

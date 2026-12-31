@@ -1,8 +1,11 @@
 # WebMCP Integration for VOISSS
 
-**Status:** ✅ **Implemented** (production on voisss.famile.xyz)  
-**Target:** WebMCP Challenge (Devpost hackathon)  
-**Effort:** ~1.5 days  
+> **Current status:** archived/reference-only — Historical planning document. Treat implemented WebMCP behavior in source and tests as authoritative.
+
+
+**Status:** ✅ **Implemented** (production on voisss.famile.xyz)
+**Target:** WebMCP Challenge (Devpost hackathon)
+**Effort:** ~1.5 days
 **Deploy target:** voisss.famile.xyz (Cloudflare Workers via vinext)
 
 ---

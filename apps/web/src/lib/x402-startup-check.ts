@@ -38,7 +38,10 @@ export function checkX402Config(): X402ConfigStatus {
     try {
       const checksummed = getAddress(process.env.X402_PAY_TO_ADDRESS!);
       payToAddress = `${checksummed.slice(0, 6)}...${checksummed.slice(-4)}`;
-    } catch (e) {
+      if (checksummed.toLowerCase() === '0xbe857db4b4bd71a8bf8f50f950eecd7dde68b85c') {
+        warnings.push('X402_PAY_TO_ADDRESS is the AgentRegistry contract. Plain transfers there do not credit internal prepaid agent balances; prefer a dedicated treasury recipient for new deployments.');
+      }
+    } catch {
       issues.push(`X402_PAY_TO_ADDRESS is invalid: ${process.env.X402_PAY_TO_ADDRESS}`);
     }
   }

@@ -1,7 +1,10 @@
 # VOISSS — 3-Minute Hackathon Video Script
 
-**Total runtime:** ~3 minutes  
-**Style:** Screen recording with voiceover  
+> **Current status:** archived/reference-only — Historical video script. Verify current behavior in AGENT_API.md before reusing claims.
+
+
+**Total runtime:** ~3 minutes
+**Style:** Screen recording with voiceover
 **Tone:** Professional, fast-paced, demonstration-oriented
 
 ---
@@ -92,8 +95,8 @@ This is Entrepreneurship & Job Creation in practice: new income streams for voic
 
 VOISSS is live. The contracts are on Base Mainnet. The API is serving requests. And the AI is running the show.
 
-**Final text overlay:** VOISSS — A voice marketplace, run by AI agents.  
-**URL:** voisss.famile.xyz  
+**Final text overlay:** VOISSS — A voice marketplace, run by AI agents.
+**URL:** voisss.famile.xyz
 **GitHub:** github.com/thisyearnofear/VOISSS"
 
 ---

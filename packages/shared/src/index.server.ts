@@ -15,29 +15,13 @@ export * from './index';
 // Server-only database adapters
 export { PostgresDatabase, createPostgresDatabase } from './services/postgres-database';
 
-// Server-only mission service (also export aliases for compatibility)
-export { 
-  createMissionService,
-  createPersistentMissionService,
-  createMissionServiceWithMemoryDatabase,
-  PersistentMissionService 
-} from './services/persistent-mission-service';
+// Retired mission services are intentionally not exported from the focused server surface.
 
 // Server-only AI services
 export * from './services/ai';
 
-// ACP services
-export { AcpListenerService, getAcpListener } from './services/acp-listener-service';
-export type { AcpJob, AcpEvent, AcpListenerConfig } from './services/acp-listener-service';
-export { AgentReputationService, getAgentReputationService } from './services/agent-reputation';
-export type { ReputationMetrics, ReputationProfile } from './services/agent-reputation';
-
 // Server initialization helpers (recommended for API routes)
 export {
-  initializeMissionService,
-  createMissionServiceWithDatabase,
-  getMissionService,
   getInferenceService,
-  getStudioAnalysisService,
-  startAcpListenerWorker
+  getStudioAnalysisService
 } from './services/server-initialization';

@@ -225,13 +225,13 @@ export function VoiceCard({ voice, onPurchase, onPreview, archetype }: VoiceCard
           <div className="text-xs font-bold text-white">
             {voice.stats.usageCount.toLocaleString()}
           </div>
-          <div className="text-[10px] text-zinc-600 uppercase">Uses</div>
+          <div className="text-[10px] text-zinc-600 uppercase">Reported uses</div>
         </div>
         <div className="text-center">
           <div className="text-xs font-bold text-white">
             {voice.stats.purchases}
           </div>
-          <div className="text-[10px] text-zinc-600 uppercase">Sales</div>
+          <div className="text-[10px] text-zinc-600 uppercase">License sales</div>
         </div>
         <div className="text-center">
           <div className="text-xs font-bold text-white">
@@ -251,7 +251,7 @@ export function VoiceCard({ voice, onPurchase, onPreview, archetype }: VoiceCard
           <div className="text-xl font-bold text-white">
             <span className="text-zinc-500 text-xs font-normal mr-1">$</span>
             {priceUSDC}
-            <span className="text-[10px] font-normal text-zinc-600 ml-1">/mo</span>
+            <span className="text-[10px] font-normal text-zinc-600 ml-1">one-time license</span>
           </div>
         )}
 

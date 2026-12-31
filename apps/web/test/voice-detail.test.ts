@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { MarketplaceVoice } from '@/lib/marketplace-indexer';
 import {
   DEMO_VOICES,
-  formatMonthlyPriceUsdc,
-  formatPerCharacterRate,
+  formatLicensePriceUsdc,
+  formatGenerationRateUsdc,
   isEvmAddress,
   voiceDisplayName,
   voiceSpecRows,
@@ -31,34 +31,23 @@ function makeVoice(overrides: Partial<MarketplaceVoice> = {}): MarketplaceVoice 
   };
 }
 
-describe('formatMonthlyPriceUsdc', () => {
+describe('formatLicensePriceUsdc', () => {
   it('converts micro-USDC to a fixed two-decimal dollar string', () => {
-    expect(formatMonthlyPriceUsdc('1000000')).toBe('1.00');
-    expect(formatMonthlyPriceUsdc('2500000')).toBe('2.50');
-    expect(formatMonthlyPriceUsdc('1')).toBe('0.00');
+    expect(formatLicensePriceUsdc('1000000')).toBe('1.00');
+    expect(formatLicensePriceUsdc('2500000')).toBe('2.50');
+    expect(formatLicensePriceUsdc('1')).toBe('0.00');
   });
 
   it('falls back to 0.00 for garbage, empty, and negative input', () => {
-    expect(formatMonthlyPriceUsdc('')).toBe('0.00');
-    expect(formatMonthlyPriceUsdc('abc')).toBe('0.00');
-    expect(formatMonthlyPriceUsdc('-5')).toBe('0.00');
+    expect(formatLicensePriceUsdc('')).toBe('0.00');
+    expect(formatLicensePriceUsdc('abc')).toBe('0.00');
+    expect(formatLicensePriceUsdc('-5')).toBe('0.00');
   });
 });
 
-describe('formatPerCharacterRate', () => {
-  it('preserves the display special case for the 1-micro-USDC floor', () => {
-    expect(formatPerCharacterRate('1')).toBe('0.000001');
-  });
-
-  it('derives the rate from the monthly price otherwise', () => {
-    expect(formatPerCharacterRate('1000000')).toBe('0.1000000');
-    expect(formatPerCharacterRate('20000000')).toBe('2.0000000');
-  });
-
-  it('falls back to zero for garbage, empty, and negative input', () => {
-    expect(formatPerCharacterRate('')).toBe('0.0000000');
-    expect(formatPerCharacterRate('abc')).toBe('0.0000000');
-    expect(formatPerCharacterRate('-5')).toBe('0.0000000');
+describe('formatGenerationRateUsdc', () => {
+  it('exposes the metered generation rate independently from license price', () => {
+    expect(formatGenerationRateUsdc()).toBe('0.000001');
   });
 });
 
@@ -89,9 +78,9 @@ describe('voiceSpecRows', () => {
     const byLabel = Object.fromEntries(rows.map((r) => [r.label, r.value]));
     expect(byLabel['Language']).toBe('English');
     expect(byLabel['Accent']).toBe('Neutral');
-    expect(byLabel['License']).toBe('Non-exclusive');
-    expect(byLabel['Monthly']).toBe('$1.00/mo');
-    expect(byLabel['Per character']).toBe('$0.1000000');
+    expect(byLabel['License']).toBe('Non-exclusive contributor license');
+    expect(byLabel['License price']).toBe('$1.00 one-time');
+    expect(byLabel['Generation']).toContain('generation backend');
     expect(byLabel['Tone']).toBeUndefined();
     expect(byLabel['Pitch']).toBeUndefined();
   });
@@ -106,7 +95,7 @@ describe('voiceSpecRows', () => {
     const byLabel = Object.fromEntries(rows.map((r) => [r.label, r.value]));
     expect(byLabel['Tone']).toBe('Warm');
     expect(byLabel['Pitch']).toBe('Low');
-    expect(byLabel['License']).toBe('Exclusive');
+    expect(byLabel['License']).toBe('Exclusive contributor license');
   });
 });
 

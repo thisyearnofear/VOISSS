@@ -8,6 +8,7 @@ import { Badge, Chip } from "@/components/ui";
 import { CurveRibbon } from "@/components/marketplace/CurveRibbon";
 import { useListeningPlayback } from "@/contexts/ListeningRoomContext";
 import rubric from "@/lib/matching/rubric.v1.json";
+import { VOICE_LICENSE_MARKET_ADDRESS } from "@/contracts/VoiceLicenseMarketABI";
 
 /**
  * UnwovenGrid — clementgrellier/unwoven lineage
@@ -216,6 +217,7 @@ function RibbonCard({
   prefersReducedMotion,
   shortlistButton,
   onPlayed,
+  onLicense,
 }: {
   voice: MarketplaceVoice;
   tear: number;
@@ -231,7 +233,8 @@ function RibbonCard({
   onCommit: (id: string | null) => void;
   prefersReducedMotion: boolean;
   shortlistButton: React.ReactNode;
-  onPlayed: (v: MarketplaceVoice) => void;
+  onPlayed?: (v: MarketplaceVoice) => void;
+  onLicense?: (v: MarketplaceVoice) => void;
 }) {
   const speeds = useMemo(() => {
     let h = 0;
@@ -342,7 +345,12 @@ function RibbonCard({
           >
             Voice details
           </Link>
-          {voice.source !== "platform" && <Chip onClick={() => {}}>License</Chip>}
+          {voice.source !== "platform" &&
+            VOICE_LICENSE_MARKET_ADDRESS &&
+            /^\d+$/.test(voice.contractVoiceId || "") &&
+            onLicense && (
+              <Chip onClick={() => onLicense(voice)}>License on-chain</Chip>
+            )}
         </div>
 
         {/* Inline reasons — always visible when matched, not a Disclosure */}
@@ -391,6 +399,7 @@ export function UnwovenGrid({
   isHeuristic,
   shortlistButton,
   onPlayed,
+  onLicense,
 }: {
   voices: MarketplaceVoice[];
   topMatchId: string | null;
@@ -402,7 +411,8 @@ export function UnwovenGrid({
   archetype?: string;
   isHeuristic?: boolean;
   shortlistButton: (v: MarketplaceVoice) => React.ReactNode;
-  onPlayed: (v: MarketplaceVoice) => void;
+  onPlayed?: (v: MarketplaceVoice) => void;
+  onLicense?: (v: MarketplaceVoice) => void;
 }) {
   const { tear, committed, ref, prefersReducedMotion } = useTear();
   const [manual, setManual] = useState<string | null>(null);
@@ -495,6 +505,7 @@ export function UnwovenGrid({
           prefersReducedMotion={prefersReducedMotion}
           shortlistButton={shortlistButton(voice)}
           onPlayed={onPlayed}
+          onLicense={onLicense}
         />
       ))}
     </div>

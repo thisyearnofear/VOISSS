@@ -1,11 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState, type CSSProperties } from "react";
 import Link from "next/link";
 import { Check, Copy, Loader2, Mic, Pause, Play } from "lucide-react";
 import TerrainBand from "@/components/marketplace/TerrainBand";
-import SplitBar from "@/components/SplitBar";
-import { RuntimeInlineCallout } from "@/components/payment/RuntimePaymentChips";
 import { Badge, Button, Chip, Disclosure, Notice } from "@/components/ui";
 import {
   useListeningPlayback,
@@ -18,9 +16,9 @@ import { DEMO_VOICES, voiceDisplayName } from "@/lib/voice-detail";
 import { voiceMetaLine } from "@/components/listening/VoiceAuditionRow";
 
 const DEFAULT_TEXT =
-  "Your agent can speak with licensed human voices. One POST — metered per character, settled on Base.";
+  "Your agent can speak with rights-evidenced voices. One POST — metered per character, with a license receipt.";
 
-const linkStyle: React.CSSProperties = {
+const linkStyle: CSSProperties = {
   color: "var(--lr-accent)",
   minHeight: "44px",
   display: "inline-flex",
@@ -30,38 +28,50 @@ const linkStyle: React.CSSProperties = {
 const QUICKSTART_SNIPPETS = [
   {
     id: "curl",
-    name: "cURL",
+    name: "Preview cURL",
     icon: "⎈",
-    code: `curl -X POST https://voisss.famile.xyz/api/agents/vocalize \\
+    code: `# Free browser preview — response body is audio/mpeg, not JSON.
+curl -X POST https://voisss.famile.xyz/api/agents/vocalize \\
   -H "Content-Type: application/json" \\
+  --output voisss-preview.mp3 \\
   -d '{
-    "text": "AI agents deserve authentic human voices.",
+    "text": "AI agents need auditable voice rights.",
     "voiceId": "21m00Tcm4TlvDq8ikWAM",
-    "agentAddress": "0xYOUR_WALLET",
     "preview": true
   }'`,
   },
   {
     id: "fetch",
-    name: "TypeScript",
+    name: "Paid TypeScript",
     icon: "◆",
-    code: `// Any fetch-compatible stack works — Node, edge, browser.
-const response = await fetch(
+    code: `// VOISSS currently serves x402 v1. Use x402-fetch@1 for automatic retries.
+// npm install x402-fetch viem
+import { createWalletClient, http } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
+import { base } from "viem/chains";
+import { wrapFetchWithPayment } from "x402-fetch";
+
+const account = privateKeyToAccount(process.env.AGENT_PRIVATE_KEY as \`0x\${string}\`);
+const wallet = createWalletClient({ account, chain: base, transport: http() });
+const fetchWithPay = wrapFetchWithPayment(fetch, wallet);
+
+const response = await fetchWithPay(
   "https://voisss.famile.xyz/api/agents/vocalize",
   {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      text: "Your AI agent can speak with licensed human voices.",
+      text: "Your agent can speak with a license receipt.",
       voiceId: "21m00Tcm4TlvDq8ikWAM",
-      agentAddress: "0xYOUR_WALLET",
-      preview: true, // Free preview, no payment needed
+      agentAddress: account.address,
     }),
   }
 );
 
-// Previews stream audio/mpeg; paid calls return JSON with audioUrl.
-const { audioUrl } = (await response.json()).data;`,
+if (!response.ok) throw new Error(await response.text());
+const { data } = await response.json();
+console.log(data.audioUrl);
+console.log(data.license?.receipt?.provenance?.receiptHash);`,
   },
   {
     id: "langchain",
@@ -69,14 +79,14 @@ const { audioUrl } = (await response.json()).data;`,
     icon: "🦜",
     code: `import { DynamicStructuredTool } from "@langchain/core/tools";
 import { z } from "zod";
+// Reuse the paid fetchWithPay client from the TypeScript snippet.
 
-// Give your agent a "speak" tool backed by a licensed human voice.
 export const speakTool = new DynamicStructuredTool({
   name: "speak",
-  description: "Say text aloud with a licensed human voice",
+  description: "Say text aloud and return audio plus license evidence",
   schema: z.object({ text: z.string() }),
   func: async ({ text }) => {
-    const res = await fetch(
+    const res = await fetchWithPay(
       "https://voisss.famile.xyz/api/agents/vocalize",
       {
         method: "POST",
@@ -84,11 +94,16 @@ export const speakTool = new DynamicStructuredTool({
         body: JSON.stringify({
           text,
           voiceId: "21m00Tcm4TlvDq8ikWAM",
-          agentAddress: "0xYOUR_WALLET",
+          agentAddress: account.address,
         }),
       }
     );
-    return (await res.json()).data.audioUrl;
+    if (!res.ok) throw new Error(await res.text());
+    const { data } = await res.json();
+    return JSON.stringify({
+      audioUrl: data.audioUrl,
+      receiptHash: data.license?.receipt?.provenance?.receiptHash,
+    });
   },
 });`,
   },
@@ -96,47 +111,28 @@ export const speakTool = new DynamicStructuredTool({
     id: "eliza",
     name: "Eliza",
     icon: "🤖",
-    code: `// Eliza plugin for VOISSS voice generation
-const voisssPlugin = {
-  name: "voisss",
-  actions: [
-    {
-      name: "GENERATE_SPEECH",
-      handler: async (runtime, message, state) => {
-        const response = await fetch(
-          "https://voisss.famile.xyz/api/agents/vocalize",
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              text: message.content.text,
-              voiceId: "21m00Tcm4TlvDq8ikWAM",
-              agentAddress: runtime.agentId,
-            }),
-          }
-        );
-        return response.json();
-      },
-    },
-  ],
+    code: `// Eliza action using the same x402-enabled fetchWithPay client.
+const generateSpeechAction = {
+  name: "GENERATE_SPEECH",
+  handler: async (runtime, message) => {
+    const response = await fetchWithPay(
+      "https://voisss.famile.xyz/api/agents/vocalize",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          text: message.content.text,
+          voiceId: "21m00Tcm4TlvDq8ikWAM",
+          agentAddress: runtime.agentId,
+        }),
+      }
+    );
+    if (!response.ok) throw new Error(await response.text());
+    return response.json();
+  },
 };`,
   },
 ];
-
-const AGENTIC_SNIPPET = `fetch("https://voisss.famile.xyz/api/agents/vocalize", {
-  method: "POST",
-  headers: {
-    "Content-Type": "application/json",
-    "X-DYNAMIC-WALLET": "1"  // ← the agent's server wallet pays
-  },
-  body: JSON.stringify({
-    text: "warm female ad for NYC coffee shop, 15s",
-    voiceId: "21m00Tcm4TlvDq8ikWAM",
-    agentAddress: "0xYourAgent"
-  })
-});
-// → server signs TransferWithAuthorization (EIP-3009)
-// → facilitator verifies → audio + IPFS + 70/30 split`;
 
 /** Token-styled code block with a header row and copy control. */
 function CodeBlock({ label, code }: { label: string; code: string }) {
@@ -181,6 +177,10 @@ export default function DevelopersPage() {
   const { player } = useListeningRoom();
   const playback = useListeningPlayback();
   const { query, voices } = useVoiceCatalog();
+  const generationVoices = useMemo(
+    () => voices.filter((voice) => voice.source === "platform"),
+    [voices]
+  );
   const [voiceId, setVoiceId] = useState("");
   const [text, setText] = useState(DEFAULT_TEXT);
   const [activeTab, setActiveTab] = useState(QUICKSTART_SNIPPETS[0].id);
@@ -188,22 +188,9 @@ export default function DevelopersPage() {
   // Real catalog voices; the curated demo voice keeps the panel usable when
   // the catalog is unreachable.
   const selectedVoice =
-    voices.find((v) => v.id === voiceId) ??
-    voices[0] ??
+    generationVoices.find((v) => v.id === voiceId) ??
+    generationVoices[0] ??
     DEMO_VOICES["demo-rachel"];
-
-  const trackVocalize = () => {
-    fetch("/api/marketplace/match-events", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        event: "voice_vocalize",
-        voiceId: selectedVoice.id,
-        brief: "",
-      }),
-      keepalive: true,
-    }).catch(() => {});
-  };
 
   const {
     generate,
@@ -215,9 +202,7 @@ export default function DevelopersPage() {
     generationsLeft,
     allowanceReady,
     resultTrack,
-  } = useVoicePreview(selectedVoice, voiceDisplayName(selectedVoice), {
-    onVocalized: trackVocalize,
-  });
+  } = useVoicePreview(selectedVoice, voiceDisplayName(selectedVoice));
 
   const resultPlaying =
     resultTrack !== null &&
@@ -257,8 +242,8 @@ export default function DevelopersPage() {
             Give your agent a voice.
           </h1>
           <p className="lr-lede">
-            One POST. Licensed human voices, metered per character, settled on
-            Base.
+            One POST. Voice generation with machine-readable license evidence,
+            metered per character and settled on Base.
           </p>
           <div
             style={{
@@ -268,9 +253,9 @@ export default function DevelopersPage() {
               marginTop: "1rem",
             }}
           >
-            <Badge>x402 · metered per character</Badge>
-            <Badge>Settles on Base</Badge>
-            <Badge>70% to voice owners</Badge>
+            <Badge>x402 v1 · metered per character</Badge>
+            <Badge>License manifest + receipt</Badge>
+            <Badge>Provider rights explicitly labeled</Badge>
           </div>
         </header>
 
@@ -319,12 +304,12 @@ export default function DevelopersPage() {
                 disabled={generating || query.isLoading}
               >
                 {query.isLoading && <option>Loading voices…</option>}
-                {!query.isLoading && voices.length === 0 && (
+                {!query.isLoading && generationVoices.length === 0 && (
                   <option value={DEMO_VOICES["demo-rachel"].id}>
                     Rachel — demo voice
                   </option>
                 )}
-                {voices.map((v) => (
+                {generationVoices.map((v) => (
                   <option key={v.id} value={v.id}>
                     {voiceDisplayName(v)}
                     {voiceMetaLine(v) ? ` — ${voiceMetaLine(v)}` : ""}
@@ -484,52 +469,25 @@ export default function DevelopersPage() {
         {/* Tier 1 — payments, pricing, and ecosystem behind disclosures. */}
         <div style={{ marginTop: "var(--lr-space-xl)" }}>
           <Disclosure
-            title="Self-paying agents (x402 + Dynamic)"
+            title="Self-paying agents (payer-signed x402)"
             variant="section"
             name="developers"
             id="agentic-payments"
           >
             <p style={{ marginTop: 0 }}>
-              No top-up, no human click: the agent&apos;s Dynamic server wallet
-              signs the x402 payment on Base, and 70% settles to the voice
-              owner on-chain.
+              The buyer&apos;s own wallet signs an exact USDC authorization on Base.
+              VOISSS verifies that authorization before incurring provider generation
+              cost, settles it only after generation/storage succeeds, and returns a
+              transaction hash only when settlement succeeds. Verification alone is not
+              payment proof. Dynamic server-custody signing and OWS multi-chain payment
+              compatibility are retired; generation payments do not themselves split
+              revenue to contributors.
             </p>
-            <CodeBlock label="agentic checkout" code={AGENTIC_SNIPPET} />
-            <div
-              className="lr-legacy-inset"
-              style={{ marginTop: "0.75rem", display: "grid", gap: "0.75rem" }}
-            >
-              <RuntimeInlineCallout />
-              <SplitBar variant="license" compact />
-            </div>
-            <p
-              style={{
-                display: "flex",
-                flexWrap: "wrap",
-                gap: "0.25rem 1rem",
-                margin: "0.75rem 0 0",
-              }}
-            >
-              <a
-                href="https://www.dynamic.xyz/docs/overview/agents/agent-payments"
-                target="_blank"
-                rel="noopener noreferrer"
-                style={linkStyle}
-              >
-                Dynamic docs
-              </a>
-              <a
-                href="/api/agents/dynamic-wallet"
-                target="_blank"
-                rel="noopener noreferrer"
-                style={linkStyle}
-              >
-                Inspect the wallet API
-              </a>
-              <a href="/api/bankr" target="_blank" rel="noopener noreferrer" style={linkStyle}>
-                /api/bankr
-              </a>
-            </p>
+            <ul className="lr-reasons">
+              <li><strong>402 first</strong> — read the payment requirements, sign with the payer wallet, then retry with X-PAYMENT.</li>
+              <li><strong>Exact payment</strong> — sender, recipient, amount, scheme, and network must match the requirements.</li>
+              <li><strong>Receipt evidence</strong> — successful paid responses include output audio SHA-256, settlement hash, manifest hash, and receipt provenance.</li>
+            </ul>
           </Disclosure>
 
           <Disclosure
@@ -551,13 +509,13 @@ export default function DevelopersPage() {
               per character — no monthly fees, no minimum commitment.
             </p>
             <p>
-              Licensing splits 70/30 (VoiceLicenseMarket.sol); paywalled
-              recordings pay creators 95/5 (VoiceRecords.sol) — both settle
-              on-chain, instantly.
+              Generation payment is a metered service payment and is separate
+              from voice licensing. When a contributor listing is purchased
+              through VoiceLicenseMarket.sol, that license purchase splits
+              70% contributor / 30% protocol on-chain. Do not treat a per-use
+              generation payment as a contributor royalty unless a future
+              contract explicitly implements that split.
             </p>
-            <div className="lr-legacy-inset" style={{ marginTop: "0.75rem" }}>
-              <SplitBar variant="x402" />
-            </div>
           </Disclosure>
 
           <Disclosure
@@ -572,8 +530,8 @@ export default function DevelopersPage() {
                 LangChain, Vercel AI SDK, Eliza, or raw fetch.
               </li>
               <li>
-                <strong>Autonomous commerce</strong> — VOISSS auto-bids on ACP
-                voice jobs; your agent finds work, we handle delivery.
+                <strong>Agent-native payment</strong> — standard x402 v1 exact
+                USDC payment on Base, with no bespoke custodial wallet path.
               </li>
               <li>
                 <strong>Type-safe clients</strong> — generate from the OpenAPI

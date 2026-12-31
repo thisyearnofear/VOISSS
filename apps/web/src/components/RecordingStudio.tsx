@@ -1,20 +1,11 @@
 "use client";
 
-import React, { useState, useCallback, useEffect, useMemo, Suspense } from "react";
+import React, { useState, useCallback, useEffect, Suspense } from "react";
 import { useAuth } from "@/contexts/AuthContext";
-import { useBase } from "@/app/providers";
-import { useBaseAccount } from "@/hooks/useBaseAccount";
 import { useWebAudioRecording } from "@/hooks/useWebAudioRecording";
 import { useFreemiumStore, useSyncUserTier } from "@/store/freemiumStore";
-// MISSIONS RETIRED — useMission / useCompleteMission now hit 410 stubs.
-// Keep import for incremental removal; next step is to cut missionId flow from this component.
-import { useMission, useCompleteMission } from "@/hooks/queries/useMissions";
-import { Mission } from "@voisss/shared/types/socialfi";
-import type { AudioVersion, AudioVersionSource, AudioVersionMetadata } from "@voisss/shared/types/audio-version";
-import type { AgentCategory } from "@voisss/shared/types";
+import type { VoiceLicenseUseClass } from "@voisss/shared";
 import { useVersionLedger } from "@voisss/shared/hooks/useVersionLedger";
-import { SocialShare } from "@voisss/ui";
-import { Zap, UserX, Crown } from "lucide-react";
 
 // Core components (eager loaded)
 import RecordingControls from "@/components/RecordingStudio/RecordingControls";
@@ -22,17 +13,15 @@ import DurationDisplay from "@/components/RecordingStudio/DurationDisplay";
 import WaveformVisualization from "@/components/RecordingStudio/WaveformVisualization";
 import ToastNotification from "@/components/RecordingStudio/ToastNotification";
 import VersionSelection from "@/components/RecordingStudio/VersionSelection";
-import StudioConnectionStatus from "@/components/RecordingStudio/StudioConnectionStatus";
 import AudioPreview from "@/components/RecordingStudio/AudioPreview";
 import ActionButtons from "@/components/RecordingStudio/ActionButtons";
 import RecordingTitle from "@/components/RecordingStudio/RecordingTitle";
 import StudioInsightsPanel from "@/components/RecordingStudio/StudioInsightsPanel";
-import { useStudioSettings } from "@/hooks/useStudioSettings";
-import { useAgentVerification } from "@/hooks/useAgentVerification";
 import { saveVersionLedger, getVersionLedger } from "@/lib/studio-db";
 import { downloadBlob, formatFileSize, createObjectUrl } from "@/lib/browser-utils";
-import { useAgentMode } from "@/hooks/useAgentMode";
 import { useRecordingSave } from "@/hooks/useRecordingSave";
+import { buildContributorLicenseTerms } from "@/lib/contributor-license";
+import { VOICE_LICENSE_MARKET_ADDRESS } from "@/contracts/VoiceLicenseMarketABI";
 
 // Lazy load heavy components
 const AIVoicePanel = React.lazy(() => import("@/components/RecordingStudio/AIVoicePanel"));
@@ -54,17 +43,6 @@ const PanelLoadingFallback = () => (
 interface RecordingStudioProps {
   onRecordingComplete?: (audioBlob: Blob, duration: number) => void;
   initialTranscriptTemplateId?: string;
-  initialMode?: "transcript" | string;
-  missionId?: string;
-}
-
-interface ShareableRecording {
-  id: string;
-  title: string;
-  ipfsHash?: string;
-  ipfsUrl?: string;
-  duration: number;
-  createdAt: string;
 }
 
 interface SaveResult {
@@ -72,67 +50,12 @@ interface SaveResult {
   success: boolean;
   error: string | null;
   ipfsHash: string;
-  recording: ShareableRecording;
+  marketplaceError?: string;
 }
-
-const StudioModeBadge = ({
-  mode,
-}: {
-  mode: "standard" | "ghost" | "pro" | "vip";
-}) => {
-  const config = {
-    standard: {
-      label: "Standard",
-      icon: Zap,
-      color: "text-blue-400",
-      bg: "bg-blue-500/10",
-      border: "border-blue-500/20",
-    },
-    ghost: {
-      label: "Anonymous",
-      icon: UserX,
-      color: "text-gray-400",
-      bg: "bg-gray-500/10",
-      border: "border-gray-500/20",
-    },
-    pro: {
-      label: "Pro",
-      icon: Zap,
-      color: "text-purple-400",
-      bg: "bg-purple-500/10",
-      border: "border-purple-500/20",
-    },
-    vip: {
-      label: "VIP",
-      icon: Crown,
-      color: "text-yellow-400",
-      bg: "bg-yellow-500/10",
-      border: "border-yellow-500/20",
-    },
-  };
-
-  const current = config[mode] || config.standard;
-  const Icon = current.icon;
-
-  return (
-    <div
-      className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full border ${current.bg} ${current.border} shadow-sm animate-in zoom-in duration-300`}
-    >
-      <Icon className={`w-3 h-3 ${current.color}`} />
-      <span
-        className={`text-[10px] font-black uppercase tracking-tighter ${current.color}`}
-      >
-        {current.label}
-      </span>
-    </div>
-  );
-};
 
 export default function RecordingStudio({
   onRecordingComplete,
   initialTranscriptTemplateId,
-  initialMode,
-  missionId,
 }: RecordingStudioProps) {
   // Core recording state
   const {
@@ -150,14 +73,6 @@ export default function RecordingStudio({
     cancelRecording,
   } = useWebAudioRecording();
 
-  // Mission Context
-  const { data: mission } = useMission(missionId || "");
-  const completeMissionMutation = useCompleteMission();
-
-  // Base provider for transactions
-  const baseContext = useBase();
-  const provider = baseContext?.provider;
-
   // Basic UI state
   const [isPaused, setIsPaused] = useState(false);
   const [recordingTitle, setRecordingTitle] = useState("");
@@ -166,11 +81,13 @@ export default function RecordingStudio({
   const [listOnMarketplace, setListOnMarketplace] = useState(false);
   const [marketplacePrice, setMarketplacePrice] = useState("49");
   const [marketplaceExclusive, setMarketplaceExclusive] = useState(false);
+  const [licenseConsent, setLicenseConsent] = useState(false);
+  const [licensePermittedUses, setLicensePermittedUses] = useState<VoiceLicenseUseClass[]>([]);
   const [recordingAnalysis, setRecordingAnalysis] = useState<{
     provider?: string;
     model?: string;
     humanityCertificate?: {
-      status: "verified-human" | "review-needed" | "uncertain";
+      status: "human-like" | "review-needed" | "uncertain";
       badge: string;
       confidence: number;
       verdict: string;
@@ -184,16 +101,6 @@ export default function RecordingStudio({
   const [activeTool, setActiveTool] = useState<
     "voice" | "clone" | "dub" | "script" | "insights" | "memory" | null
   >(null);
-
-  // Agent mode — isolated state (CLEAN/MODULAR)
-  const {
-    isAgentMode,
-    agentCategory,
-    x402Price,
-    setIsAgentMode,
-    setAgentCategory,
-    setX402Price,
-  } = useAgentMode();
 
   // Persistence State
   const [initialLedgerState, setInitialLedgerState] = useState<any>(null);
@@ -211,14 +118,6 @@ export default function RecordingStudio({
     });
   }, []);
 
-  // Initialize title with mission title if available
-  useEffect(() => {
-    if (mission && !recordingTitle) {
-      setRecordingTitle(`Response to: ${mission.title}`);
-      setRecordingDescription(`Submission for mission: ${mission.title}`);
-    }
-  }, [mission, recordingTitle]);
-
   // Unified version ledger (replaces: audioBlob, variantBlobFree, dubbedBlob, activeForgeBlob)
   const {
     versions,
@@ -228,7 +127,6 @@ export default function RecordingStudio({
     getVersion,
     setActiveVersion,
     deleteVersion,
-    getTransformableVersions,
   } = useVersionLedger(
     audioBlob,
     duration / 1000,
@@ -254,32 +152,13 @@ export default function RecordingStudio({
     new Set(["v0"])
   );
 
-  // Sharing state
-  const [savedRecordings, setSavedRecordings] = useState<ShareableRecording[]>(
-    []
-  );
-  const [showSharing, setShowSharing] = useState(false);
   const [isAdvancedMode, setIsAdvancedMode] = useState(false);
 
   // Auth and wallet state
   const { isAuthenticated, address, signIn } = useAuth();
-  const {
-    status,
-    isConnected,
-    universalAddress,
-    subAccountAddress,
-    connect,
-    hasSubAccount,
-    subAccountError,
-    createSubAccount,
-    isCreatingSubAccount,
-  } = useBaseAccount();
-
   // Studio Mastery Settings (Ghost / Pro / VIP)
-  const { activeMode } = useStudioSettings(universalAddress);
 
   // Agent verification
-  const { isVerifiedAgent } = useAgentVerification();
 
   // Studio workflow phases
   // Studio Hub State
@@ -299,18 +178,13 @@ export default function RecordingStudio({
 
   // Freemium state
   const {
-    userTier,
-    canSaveRecording,
     canUseAIVoice,
-    canUseDubbing,
-    incrementSaveUsage,
     incrementAIVoiceUsage,
-    incrementDubbingUsage,
     getRemainingQuota,
   } = useFreemiumStore();
 
   // Sync tier via bridge — single source of truth (replaces manual setUserTier effect)
-  useSyncUserTier(isAuthenticated && !!address, null);
+  useSyncUserTier(isAuthenticated && !!address);
 
   useEffect(() => {
     if (!audioBlob) {
@@ -333,7 +207,6 @@ export default function RecordingStudio({
   }, [maxDurationReached]);
 
   const remainingQuota = getRemainingQuota();
-  const remainingSaves = remainingQuota.saves;
 
   // Recording handlers
   const handleStartRecording = useCallback(async () => {
@@ -350,6 +223,7 @@ export default function RecordingStudio({
     try {
       const blob = await stopRecording();
       if (blob) {
+        setShowSaveOptions(true);
         resetRecordingStates();
       }
     } catch (error) {
@@ -369,6 +243,7 @@ export default function RecordingStudio({
 
   const handleCancelRecording = useCallback(() => {
     cancelRecording();
+    setShowSaveOptions(false);
     setActiveTool(null);
     setRecordingTitle("");
     setRecordingDescription("");
@@ -376,6 +251,8 @@ export default function RecordingStudio({
     setListOnMarketplace(false);
     setMarketplacePrice("49");
     setMarketplaceExclusive(false);
+    setLicenseConsent(false);
+    setLicensePermittedUses([]);
     setRecordingAnalysis(null);
     setIsPaused(false);
     resetRecordingStates();
@@ -394,7 +271,7 @@ export default function RecordingStudio({
       summary: string;
       tags: string[];
       humanityCertificate?: {
-        status: "verified-human" | "review-needed" | "uncertain";
+        status: "human-like" | "review-needed" | "uncertain";
         badge: string;
         confidence: number;
         verdict: string;
@@ -427,16 +304,9 @@ export default function RecordingStudio({
     }
   }, [audioBlob, recordingTitle]);
 
-  // Save logic — isolated via hook (CLEAN/MODULAR)
-  const { isDirectSaving, saveRecordingToBase, saveRecordingWithGas } = useRecordingSave({
+  // Save logic — wallet-owned provenance and optional marketplace listing.
+  const { isSaving, saveRecording } = useRecordingSave({
     duration,
-    subAccountAddress: subAccountAddress ?? undefined,
-    hasSubAccount,
-    isConnected,
-    provider,
-    isAgentMode,
-    agentCategory,
-    x402Price,
     onToast: (msg, type) => { setToastMessage(msg); setToastType(type); },
   });
 
@@ -466,119 +336,48 @@ export default function RecordingStudio({
       return;
     }
 
-    // Validation checks
-    if (!canSaveRecording()) {
-      if (userTier === "guest") {
-        try {
-          await signIn();
-        } catch (error) {
-          setToastType("error");
-          setToastMessage("Sign-in failed. Please try again.");
-          return;
-        }
-      } else {
+    // Authenticated upload is required before pinning contributor audio. Sign-in
+    // is attempted lazily so browsing/recording remain ungated.
+    if (!isAuthenticated) {
+      try {
+        await signIn();
+      } catch {
         setToastType("error");
-        setToastMessage(
-          "Weekly save limit reached. Upgrade for unlimited saves!"
-        );
+        setToastMessage("Sign-in failed. Please try again.");
         return;
       }
     }
 
-    if (!isConnected) {
-      setToastType("error");
-      setToastMessage("Please connect your Base Account first.");
-      return;
-    }
 
-    // Check if user has enough quota (for free tier)
-    if (userTier === "free" && versionsToSave > remainingSaves) {
-      setToastType("error");
-      setToastMessage(
-        `Not enough saves remaining. You have ${remainingQuota.saves} saves left but selected ${versionsToSave} versions.`
-      );
-      return;
+    if (listOnMarketplace) {
+      const selectedVersions = [...selectedVersionIds]
+        .map((versionId) => getVersion(versionId))
+        .filter(Boolean);
+      if (!selectedVersions.some((version) => version?.source === "original")) {
+        setToastType("error");
+        setToastMessage("Marketplace licensing applies only to the original recording; include the original version or turn listing off for transformed versions");
+        return;
+      }
+      if (!licenseConsent) {
+        setToastType("error");
+        setToastMessage("Confirm voice ownership and license consent before marketplace listing");
+        return;
+      }
+      if (licensePermittedUses.length === 0) {
+        setToastType("error");
+        setToastMessage("Select at least one permitted use before marketplace listing");
+        return;
+      }
+      const parsedPrice = Number(marketplacePrice);
+      if (!Number.isFinite(parsedPrice) || parsedPrice <= 0) {
+        setToastType("error");
+        setToastMessage("Enter a positive license price in USDC");
+        return;
+      }
     }
 
     try {
-      const baseTitle =
-        recordingTitle || `Recording ${new Date().toLocaleString()}`;
       const results: SaveResult[] = [];
-
-      // Check for mission context and prioritize mission submission
-      if (missionId && mission) {
-        // First save to IPFS (we need the hash for mission submission)
-        if (!audioBlob) return;
-
-        // Use gasless save if available for the asset creation
-        const saveMethod = hasSubAccount
-          ? saveRecordingToBase
-          : saveRecordingWithGas;
-
-        const result = await saveMethod(audioBlob, {
-          title: baseTitle,
-          description:
-            recordingDescription || `Mission submission for: ${mission.title}`,
-          isPublic: true, // Missions are usually public
-          tags: ["mission-submission", missionId, ...recordingTags],
-          analysis: recordingAnalysis || undefined,
-          marketplace: {
-            enabled: false,
-            priceUSDC: marketplacePrice,
-            isExclusive: marketplaceExclusive,
-          },
-          isAgentContent: isAgentMode,
-          category: agentCategory,
-          x402Price: x402Price,
-        });
-
-        // Submit to mission service
-        await completeMissionMutation.mutateAsync({
-          missionId,
-          recordingId: result.ipfsHash,
-          location: {
-            city: "Web User", // Placeholder for geolocation if not available
-            country: "Internet",
-          },
-          context: "Recording Studio",
-          participantConsent: true,
-          isAnonymized: false,
-          voiceObfuscated: false,
-        });
-
-        setToastType("success");
-        setToastMessage("Mission submitted successfully!");
-
-        // Return early or continue based on flow?
-        // Let's treat it as a success and show sharing
-
-        results.push({
-          type: "mission-submission",
-          success: true,
-          error: null,
-          ipfsHash: result.ipfsHash,
-          recording: {
-            id: `mission-${Date.now()}`,
-            title: baseTitle,
-            ipfsHash: result.ipfsHash,
-            ipfsUrl: `https://ipfs.io/ipfs/${result.ipfsHash}`,
-            duration,
-            createdAt: new Date().toISOString(),
-          },
-        });
-
-        const newSavedRecordings = results
-          .filter((r) => r.success)
-          .map((r) => r.recording);
-        setSavedRecordings(newSavedRecordings);
-        setShowSharing(true);
-        return; // Exit here for mission flow
-      }
-
-      // Choose save method based on Sub Account availability
-      const saveMethod = hasSubAccount
-        ? saveRecordingToBase
-        : saveRecordingWithGas;
 
       // Save selected versions from ledger
       for (const versionId of selectedVersionIds) {
@@ -586,8 +385,12 @@ export default function RecordingStudio({
         if (!version) continue;
 
         try {
-          const result = await saveMethod(version.blob, {
-            title: version.label,
+          const displayTitle =
+            version.source === "original" && recordingTitle.trim()
+              ? recordingTitle.trim()
+              : version.label;
+          const result = await saveRecording(version.blob, {
+            title: displayTitle,
             description:
               version.metadata.transformChain.length > 0
                 ? `${
@@ -603,15 +406,22 @@ export default function RecordingStudio({
               version.metadata.voiceId || "",
               ...recordingTags,
             ].filter(Boolean),
-            analysis: recordingAnalysis || undefined,
+            analysis: version.source === "original" ? recordingAnalysis || undefined : undefined,
             marketplace: {
-              enabled: listOnMarketplace,
+              enabled: listOnMarketplace && version.source === "original",
               priceUSDC: marketplacePrice,
               isExclusive: marketplaceExclusive,
             },
-            isAgentContent: isAgentMode,
-            category: agentCategory,
-            x402Price: x402Price,
+            licenseTerms: listOnMarketplace && version.source === "original"
+              ? buildContributorLicenseTerms({
+                  licenseType: marketplaceExclusive ? "exclusive" : "non-exclusive",
+                  permittedUses: licensePermittedUses,
+                })
+              : undefined,
+            isAgentContent: false,
+            category: "general",
+            x402Price: "0",
+            durationMs: Math.round(version.metadata.duration * 1000),
           });
 
           results.push({
@@ -619,30 +429,15 @@ export default function RecordingStudio({
             success: true,
             error: null,
             ipfsHash: result.ipfsHash,
-            recording: {
-              id: `${versionId}-${Date.now()}`,
-              title: version.label,
-              ipfsHash: result.ipfsHash,
-              ipfsUrl: `https://ipfs.io/ipfs/${result.ipfsHash}`,
-              duration: version.metadata.duration,
-              createdAt: new Date().toISOString(),
-            },
+            marketplaceError: result.marketplaceError,
           });
-          incrementSaveUsage();
         } catch (err) {
           results.push({
             type: version.source,
             success: false,
             error: err instanceof Error ? err.message : "Unknown error",
             ipfsHash: "",
-            recording: {
-              id: `${versionId}-${Date.now()}`,
-              title: version.label,
-              ipfsHash: "",
-              ipfsUrl: "",
-              duration: version.metadata.duration,
-              createdAt: new Date().toISOString(),
-            },
+            marketplaceError: undefined,
           });
         }
       }
@@ -650,19 +445,22 @@ export default function RecordingStudio({
       const successCount = results.filter((r) => r.success).length;
       const failCount = results.filter((r) => !r.success).length;
 
+      const marketplaceFailureCount = results.filter(
+        (r) => r.success && r.marketplaceError
+      ).length;
       if (successCount > 0) {
-        setToastType("success");
+        setToastType(marketplaceFailureCount > 0 ? "error" : "success");
         setToastMessage(
           `${successCount} version${
             successCount > 1 ? "s" : ""
-          } saved successfully!`
+          } saved successfully!${
+            marketplaceFailureCount > 0
+              ? ` ${marketplaceFailureCount} marketplace listing${
+                  marketplaceFailureCount > 1 ? "s" : ""
+                } failed; provenance was still saved.`
+              : ""
+          }`
         );
-
-        const newSavedRecordings = results
-          .filter((r) => r.success)
-          .map((r) => r.recording);
-        setSavedRecordings(newSavedRecordings);
-        setShowSharing(true);
 
         if (onRecordingComplete && audioBlob) {
           onRecordingComplete(audioBlob, duration);
@@ -676,12 +474,6 @@ export default function RecordingStudio({
         );
       }
 
-      if (successCount === selectedVersionIds.size) {
-        // Prioritize: Most recent non-original version for Forge
-        const versionToForge =
-          [...selectedVersionIds].reverse().find((id) => id !== "v0") || "v0";
-        handleOpenTool("script", versionToForge);
-      }
     } catch (error) {
       console.error("Error saving recordings:", error);
       setToastType("error");
@@ -692,30 +484,19 @@ export default function RecordingStudio({
     selectedVersionIds,
     recordingTitle,
     duration,
-    canSaveRecording,
-    userTier,
-    remainingSaves,
-    incrementSaveUsage,
+    isAuthenticated,
     onRecordingComplete,
-    saveRecordingToBase,
     recordingDescription,
     recordingTags,
     listOnMarketplace,
     marketplacePrice,
     marketplaceExclusive,
+    licenseConsent,
+    licensePermittedUses,
     recordingAnalysis,
-    isConnected,
-    hasSubAccount,
     signIn,
-    completeMissionMutation,
     getVersion,
-    handleOpenTool,
-    mission,
-    missionId,
-    saveRecordingWithGas,
-    isAgentMode,
-    agentCategory,
-    x402Price,
+    saveRecording,
   ]);
 
   return (
@@ -723,15 +504,7 @@ export default function RecordingStudio({
       {/* Header */}
       <div className="text-center mb-8 relative">
         <div className="absolute top-0 right-0 sm:right-4 flex justify-end">
-          <StudioModeBadge mode={(activeMode as "standard" | "ghost" | "pro" | "vip") || "standard"} />
         </div>
-
-        {mission && (
-          <div className="mb-4 inline-flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-indigo-900/40 to-purple-900/40 border border-indigo-500/30 rounded-full">
-            <span className="text-indigo-400">🎯 Mission:</span>
-            <span className="font-semibold text-white">{mission.title}</span>
-          </div>
-        )}
 
         <h2 className="text-3xl font-bold text-white mb-2">
           Voice Recording Studio
@@ -780,8 +553,8 @@ export default function RecordingStudio({
                 className="text-sm text-gray-400"
               >
                 {isAdvancedMode
-                  ? "Transform, dub, and secure your recording"
-                  : "Preview your recording or unlock advanced tools"}
+                  ? "Optional transformation and version tools"
+                  : "Preview, title, license, and save your recording"}
               </p>
             </div>
             
@@ -801,59 +574,42 @@ export default function RecordingStudio({
               
               {!isAdvancedMode && (
                 <div className="absolute -top-12 left-1/2 -translate-x-1/2 w-48 bg-black/90 border border-white/10 p-2 rounded text-[10px] lowercase text-zinc-400 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-50 normal-case">
-                  Unlock <span className="text-purple-400 font-bold">advanced tools</span>, custom pricing, and multi-version management.
+                  Unlock optional transformation, dubbing, and version-management tools.
                   <div className="absolute bottom-[-4px] left-1/2 -translate-x-1/2 w-2 h-2 bg-black border-r border-b border-white/10 rotate-45" />
                 </div>
               )}
             </button>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-5 gap-6">
+          <div className="grid grid-cols-1 gap-6">
             <div
-              className={`${isAdvancedMode ? "md:col-span-3" : "md:col-span-5"} space-y-6 transition-all duration-500 ease-in-out`}
+              className="space-y-6 transition-all duration-500 ease-in-out"
             >
               <AudioPreview
                 previewUrl={activePreviewUrl || previewUrl}
                 audioBlob={activeVersion?.blob || audioBlob}
                 formatFileSize={formatFileSize}
               />
-            </div>
 
-            {isAdvancedMode && (
-                <div
-                  className="md:col-span-2 space-y-6"
-                >
-                  <div className="lr-legacy-inset space-y-6">
-                    <RecordingTitle
-                      recordingTitle={recordingTitle}
-                      onTitleChange={setRecordingTitle}
-                      isAgentMode={isAgentMode}
-                      onAgentModeChange={setIsAgentMode}
-                      category={agentCategory}
-                      onCategoryChange={setAgentCategory}
-                      x402Price={x402Price}
-                      onX402PriceChange={setX402Price}
-                      listOnMarketplace={listOnMarketplace}
-                      onListOnMarketplaceChange={setListOnMarketplace}
-                      marketplacePrice={marketplacePrice}
-                      onMarketplacePriceChange={setMarketplacePrice}
-                      marketplaceExclusive={marketplaceExclusive}
-                      onMarketplaceExclusiveChange={setMarketplaceExclusive}
-                      humanityCertificateBadge={recordingAnalysis?.humanityCertificate?.badge || null}
-                      isVerifiedAgent={isVerifiedAgent}
-                    />
-                    <StudioConnectionStatus
-                      isConnected={isConnected}
-                      hasSubAccount={hasSubAccount}
-                      activeMode={activeMode}
-                      isCreatingSubAccount={isCreatingSubAccount}
-                      createSubAccount={createSubAccount}
-                      setToastType={setToastType}
-                      setToastMessage={setToastMessage}
-                    />
-                  </div>
-                </div>
-              )}
+              <div className="lr-legacy-inset">
+                <RecordingTitle
+                  recordingTitle={recordingTitle}
+                  onTitleChange={setRecordingTitle}
+                  listOnMarketplace={listOnMarketplace}
+                  onListOnMarketplaceChange={setListOnMarketplace}
+                  marketplacePrice={marketplacePrice}
+                  onMarketplacePriceChange={setMarketplacePrice}
+                  marketplaceExclusive={marketplaceExclusive}
+                  onMarketplaceExclusiveChange={setMarketplaceExclusive}
+                  licenseConsent={licenseConsent}
+                  onLicenseConsentChange={setLicenseConsent}
+                  licensePermittedUses={licensePermittedUses}
+                  onLicensePermittedUsesChange={setLicensePermittedUses}
+                  humanityCertificateBadge={recordingAnalysis?.humanityCertificate?.badge || null}
+                  marketplaceAvailable={Boolean(VOICE_LICENSE_MARKET_ADDRESS)}
+                />
+              </div>
+            </div>
           </div>
 
           {isAdvancedMode && (
@@ -865,8 +621,6 @@ export default function RecordingStudio({
                   versions={versions}
                   activeVersionId={activeVersionId}
                   selectedVersionIds={selectedVersionIds}
-                  userTier={userTier}
-                  remainingQuota={remainingQuota}
                   onSelectedVersionIdsChange={setSelectedVersionIds}
                   onSetActive={setActiveVersion}
                   onDeleteVersion={deleteVersion}
@@ -892,7 +646,7 @@ export default function RecordingStudio({
                     {activeTool === "dub" && "Global Dubbing"}
                     {activeTool === "script" && "Transcript & Edit"}
                     {activeTool === "insights" && "Gemini Insights"}
-                    {activeTool === "memory" && "AI Memory Archive"}
+                    {activeTool === "memory" && "Evidence archive"}
                   </h3>
                   <button
                     onClick={() => setActiveTool(null)}
@@ -913,7 +667,6 @@ export default function RecordingStudio({
                       canUseAIVoice={canUseAIVoice}
                       versions={versions}
                       activeVersionId={activeVersionId}
-                      userTier={userTier}
                       remainingQuota={remainingQuota}
                       WEEKLY_AI_VOICE_LIMIT={
                         useFreemiumStore.getState().WEEKLY_AI_VOICE_LIMIT
@@ -950,11 +703,7 @@ export default function RecordingStudio({
                       versions={versions}
                       activeVersionId={activeVersionId}
                       onAddVersion={addVersion}
-                      onDubbingComplete={(
-                        dubbedBlob,
-                        language,
-                        sourceVersionId
-                      ) => {
+                      onDubbingComplete={() => {
                         setSelectedVersionIds((prev) => {
                           const updated = new Set(prev);
                           const newVersionIds = versions.map((v) => v.id);
@@ -1001,25 +750,12 @@ export default function RecordingStudio({
           <div className="pt-6" style={{ borderTop: "1px solid var(--lr-night-line)" }}>
             <ActionButtons
               recordingTitle={recordingTitle}
-              isDirectSaving={isDirectSaving}
-              userTier={userTier}
-              remainingQuota={remainingQuota}
-              hasSubAccount={hasSubAccount}
+              isSaving={isSaving}
               handleDownload={handleDownload}
               handleSaveSelectedVersions={handleSaveSelectedVersions}
-              saveRecordingWithGas={saveRecordingWithGas}
-              audioBlob={audioBlob}
               setToastType={setToastType}
               setToastMessage={setToastMessage}
-              activeMode={activeMode}
             />
-
-            {mission && (
-              <p className="text-center text-sm text-indigo-400 mt-2">
-                Saving will also submit this
-                recording to the mission.
-              </p>
-            )}
 
             <div className="lr-legacy-inset mt-6 flex items-center justify-between">
               <p className="text-sm text-gray-400">Ready to start fresh?</p>
@@ -1033,20 +769,6 @@ export default function RecordingStudio({
               </button>
             </div>
           </div>
-        </div>
-      )}
-
-      {/* Social Sharing */}
-      {showSharing && savedRecordings.length > 0 && (
-        <div className="mt-6">
-          <SocialShare
-            recording={savedRecordings[0]}
-            className="justify-center"
-            onShare={(platform: string, url: string) => {
-              console.log(`Shared to ${platform}:`, url);
-              // TODO: Track sharing analytics
-            }}
-          />
         </div>
       )}
 

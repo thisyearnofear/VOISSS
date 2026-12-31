@@ -69,18 +69,16 @@ export default function Home() {
           <div className="lr-home-copy">
             <small className="lr-eyebrow voisss-masked-reveal inline-flex items-center gap-2">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-[#D6FF2A]/20 bg-[#D6FF2A]/10 px-2 py-1 font-mono text-[10px] font-bold tracking-[0.14em] text-[#0A0E1A]">
-                <span className="h-1.5 w-1.5 rounded-full bg-[#0A0E1A] animate-pulse" /> LICENSED SIGNAL
+                <span className="h-1.5 w-1.5 rounded-full bg-[#0A0E1A] animate-pulse" /> RIGHTS-EVIDENCED VOICE
               </span>
-              <span className="hidden sm:inline font-mono text-[11px] tracking-wide text-white/45">· Base 8453 · 70/30 on-chain</span>
+              <span className="hidden sm:inline font-mono text-[11px] tracking-wide text-white/45">· Base 8453 · scoped on-chain license split</span>
             </small>
             <h1 className="lr-h1 voisss-masked-reveal voisss-masked-reveal-delay-1">
               Find the voice your project needs.
             </h1>
             <p className="lr-lede voisss-masked-reveal voisss-masked-reveal-delay-2">
               Describe the sound. Hear the options. Try your words.
-              <span className="hidden sm:inline"> Every action has an agent twin (</span>
-              <span className="hidden sm:inline font-mono text-xs text-white/50">Cmd+K</span>
-              <span className="hidden sm:inline">).</span>
+              <span className="hidden sm:inline"> Inspect machine-readable rights before you generate.</span>
             </p>
 
             <form
@@ -129,7 +127,7 @@ export default function Home() {
               </div>
             </form>
 
-            <p className="lr-quiet">Listen to catalog samples. No account needed. <span className="voisss-phosphor text-xs">70/30</span> split is on-chain.</p>
+            <p className="lr-quiet">Listen to catalog samples. No account needed. License purchase splits are scoped and on-chain; generation receipts make payment and rights evidence explicit.</p>
           </div>
 
           <section
@@ -179,12 +177,12 @@ export default function Home() {
             </Link>
             <Link className="lr-entry voisss-specular voisss-specular-light" href="/developers" data-reveal data-reveal-delay="2">
               <h3>For your application</h3>
-              <p>One POST to /api/agents/vocalize. OpenAPI spec, x402 micropayments, and voices licensed for programmatic use. Cmd+K is the human twin of WebMCP.</p>
+              <p>One POST to /api/agents/vocalize. OpenAPI discovery, x402 payment, license manifests, and generation receipts. Rights status is explicit instead of implied.</p>
               <span className="mt-3 inline-flex items-center gap-1 font-mono text-xs text-white/70 border border-white/10 rounded-full px-2.5 py-1">API · 1 micro-USDC/char →</span>
             </Link>
           </div>
           <p className="lr-quiet">
-            Have a voice worth licensing? <Link href="/sell" style={{ color: "var(--lr-accent)" }}>Contributors record or import in the Studio →</Link>
+            Have a voice worth licensing? <Link href="/sell" style={{ color: "var(--lr-accent)" }}>Contributors can prepare listings in the Studio →</Link>
           </p>
         </section>
 
@@ -193,16 +191,15 @@ export default function Home() {
             <div className="pointer-events-none absolute inset-0 rounded-[16px] opacity-[0.35]" style={{ background: "repeating-linear-gradient(to bottom, transparent 0 2px, rgba(255,255,255,0.25) 2px 3px)" }} aria-hidden />
             <div className="relative grid gap-4 sm:grid-cols-2">
               <div className="rounded-xl border border-white/10 bg-white/[0.04] p-4" data-reveal>
-                <h4 className="font-display font-bold text-white">License purchases</h4>
+                <h4 className="font-display font-bold text-white">Contributor license purchases</h4>
                 <SplitBar variant="license" />
-                <p className="mt-2 font-mono text-xs leading-relaxed text-white/50">Split at purchase time, on-chain. The proportion is a contract constant — <span className="voisss-phosphor">platformFeeBps 3000</span> — not a promise.</p>
-                <p className="mt-2 font-mono text-[11px] text-white/30">verify: VoiceLicenseMarket.sol · Base 8453 · <span className="voisss-phosphor">70/30</span></p>
+                <p className="mt-2 font-mono text-xs leading-relaxed text-white/50">When a contributor listing is purchased, the contract splits that license payment at purchase time — <span className="voisss-phosphor">platformFeeBps 3000</span>. This does not apply automatically to per-use generation.</p>
+                <p className="mt-2 font-mono text-[11px] text-white/30">verify: VoiceLicenseMarket.sol · Base 8453 · <span className="voisss-phosphor">70/30 license purchase</span></p>
               </div>
               <div className="rounded-xl border border-white/10 bg-white/[0.04] p-4" data-reveal data-reveal-delay="1">
-                <h4 className="font-display font-bold text-white">x402 recording sales</h4>
-                <SplitBar variant="x402" />
-                <p className="mt-2 font-mono text-xs leading-relaxed text-white/50">The better deal for creators — <span className="voisss-phosphor">platformFeePercent 5</span> in VoiceRecords.sol, so 95% of every access payment is theirs.</p>
-                <p className="mt-2 font-mono text-[11px] text-white/30">settle pulse: <span className="text-white/60">pulseVoice(‘settle’) sweeps field 70/30</span></p>
+                <h4 className="font-display font-bold text-white">Generation receipts</h4>
+                <p className="mt-2 font-mono text-xs leading-relaxed text-white/50">Paid generation returns a receipt binding the output audio hash, payment evidence, model, and rights snapshot. It is evidence — not a blanket commercial license or contributor royalty by itself.</p>
+                <p className="mt-2 font-mono text-[11px] text-white/30">artifact: voisss.voice-license-receipt/v1 · SHA-256 · retrieval API</p>
               </div>
             </div>
           </div>

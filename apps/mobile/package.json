@@ -11,7 +11,6 @@
     "build": "NODE_OPTIONS='--max-old-space-size=4096' expo export",
     "lint": "eslint .",
     "clean": "rm -rf .expo .turbo node_modules",
-    "postinstall": "node -e \"if (!process.env.EXPO_PUBLIC_PINATA_API_KEY) { console.log('\\n\\n⚠️  WARNING: IPFS credentials not configured!\\nPlease set EXPO_PUBLIC_PINATA_API_KEY and EXPO_PUBLIC_PINATA_API_SECRET in your .env file\\nSee .env.example for details\\n\\n')}\"",
     "android": "expo run:android",
     "ios": "expo run:ios"
   },

@@ -17,7 +17,7 @@ import { workspaceHref } from "@/lib/listening-room";
 import { SAMPLE_SCRIPTS } from "@/lib/listening-preview";
 import { useVoicePreview } from "@/hooks/useVoicePreview";
 import {
-  formatMonthlyPriceUsdc,
+  formatLicensePriceUsdc,
   isEvmAddress,
   voiceDisplayName,
   voiceSpecRows,
@@ -29,6 +29,8 @@ import {
 import { Badge, Button, Chip, Disclosure, Notice } from "@/components/ui";
 import { voiceMetaLine } from "./VoiceAuditionRow";
 import { pulseVoice } from "@/lib/terrain-bus";
+import { LicensePurchaseModal } from "@/components/payment/LicensePurchaseModal";
+import { VOICE_LICENSE_MARKET_ADDRESS } from "@/contracts/VoiceLicenseMarketABI";
 
 /**
  * Single-voice listening room — the detail surface buyers land on from a
@@ -43,24 +45,20 @@ export function VoiceListeningRoom({ voice }: { voice: MarketplaceVoice }) {
 
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState(false);
+  const [showLicenseModal, setShowLicenseModal] = useState(false);
 
   const name = voiceDisplayName(voice);
   const metaLine = voiceMetaLine(voice);
+  const isPlatformVoice = voice.source === "platform";
+  const licenseManifestHref =
+    voice.licenseManifestUrl ||
+    `/api/licenses/manifest?voiceId=${encodeURIComponent(voice.contractVoiceId || voice.id)}`;
   const script = draft.script;
+  const canPurchaseLicense =
+    !isPlatformVoice &&
+    Boolean(VOICE_LICENSE_MARKET_ADDRESS) &&
+    /^\d+$/.test(voice.contractVoiceId || "");
 
-  // Outcome events feed rubric reweighting — fire-and-forget, never blocks UI.
-  const trackMatchEvent = (event: "voice_preview" | "voice_vocalize") => {
-    fetch("/api/marketplace/match-events", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        event,
-        voiceId: voice.id,
-        brief: draft.brief.trim(),
-      }),
-      keepalive: true,
-    }).catch(() => {});
-  };
 
   // Free preview lifecycle (allowance, request, race guards, result track)
   // lives in the shared hook — same browser-wide budget as the workspace.
@@ -74,9 +72,7 @@ export function VoiceListeningRoom({ voice }: { voice: MarketplaceVoice }) {
     generationsLeft,
     allowanceReady,
     resultTrack: generationTrack,
-  } = useVoicePreview(voice, name, {
-    onVocalized: () => trackMatchEvent("voice_vocalize"),
-  });
+  } = useVoicePreview(voice, name);
 
   const sampleTrack = voice.sampleUrl
     ? {
@@ -130,7 +126,6 @@ export function VoiceListeningRoom({ voice }: { voice: MarketplaceVoice }) {
     void player.toggle(sampleTrack).then((started) => {
       if (started && !sampleCurrent) {
         pulseVoice("lift");
-        trackMatchEvent("voice_preview");
       }
     });
   };
@@ -173,14 +168,24 @@ export function VoiceListeningRoom({ voice }: { voice: MarketplaceVoice }) {
             }}
           >
             <Badge>
-              {voice.licenseType === "exclusive"
-                ? "Exclusive license"
-                : "Non-exclusive license"}
+              {isPlatformVoice
+                ? "Provider terms"
+                : voice.licenseType === "exclusive"
+                  ? "Exclusive license"
+                  : "Non-exclusive license"}
             </Badge>
-            <Badge>${formatMonthlyPriceUsdc(voice.price)}/mo</Badge>
+            <Badge>
+              {isPlatformVoice
+                ? "$0.000001/char generation"
+                : `$${formatLicensePriceUsdc(voice.price)} one-time license`}
+            </Badge>
             {voice.trust?.badge && <Badge>{voice.trust.badge}</Badge>}
-            <Badge>{voice.stats.usageCount.toLocaleString()} uses</Badge>
-            <Badge>{voice.stats.purchases.toLocaleString()} sales</Badge>
+            {voice.stats.usageCount > 0 && (
+              <Badge>{voice.stats.usageCount.toLocaleString()} reported usage events</Badge>
+            )}
+            {voice.stats.purchases > 0 && (
+              <Badge>{voice.stats.purchases.toLocaleString()} license purchases</Badge>
+            )}
           </div>
         </header>
 
@@ -207,16 +212,37 @@ export function VoiceListeningRoom({ voice }: { voice: MarketplaceVoice }) {
             <div className="lr-vrow-meta">
               {sampleTrack
                 ? metaLine || "Catalog voice"
-                : "Hear this voice on your own script below."}
+                : isPlatformVoice
+                  ? "Hear this voice on your own script below."
+                  : "No generation-enabled sample is attached to this listing."}
             </div>
             <div className="lr-hero-audition-actions">
-              <Link
-                className="lr-btn lr-btn-primary"
-                href={workspaceHref(voice.id, draft.brief)}
-                onClick={() => updateDraft({ voiceId: voice.id })}
-              >
-                Use this voice
-              </Link>
+              {isPlatformVoice ? (
+                <Link
+                  className="lr-btn lr-btn-primary"
+                  href={workspaceHref(voice.id, draft.brief)}
+                  onClick={() => updateDraft({ voiceId: voice.id })}
+                >
+                  Use this voice
+                </Link>
+              ) : canPurchaseLicense ? (
+                <button
+                  type="button"
+                  className="lr-btn lr-btn-primary"
+                  onClick={() => setShowLicenseModal(true)}
+                >
+                  License on-chain
+                </button>
+              ) : (
+                <a
+                  className="lr-btn lr-btn-primary"
+                  href={licenseManifestHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Inspect rights
+                </a>
+              )}
               <button
                 type="button"
                 className="lr-shortlist"
@@ -243,6 +269,7 @@ export function VoiceListeningRoom({ voice }: { voice: MarketplaceVoice }) {
         </section>
         {/* Tier 0 — hear your own words. Preview allowance is the same
             browser-wide budget the workspace uses. */}
+        {isPlatformVoice ? (
         <section
           className="lr-audition"
           style={{ marginTop: "var(--lr-space-lg)" }}
@@ -322,7 +349,7 @@ export function VoiceListeningRoom({ voice }: { voice: MarketplaceVoice }) {
             <Notice style={{ marginTop: "1rem" }}>
               <p style={{ margin: 0, fontWeight: 600 }}>Preview limit reached</p>
               <p style={{ margin: "0.4rem 0 0.75rem" }}>
-                Browser previews are used up. Credits are for API usage.
+                Browser previews are used up. Paid generation is available through the agent API with x402 payment and license receipts.
               </p>
               <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
                 <Link
@@ -398,6 +425,17 @@ export function VoiceListeningRoom({ voice }: { voice: MarketplaceVoice }) {
           )}
         </section>
 
+        ) : (
+          <Notice style={{ marginTop: "var(--lr-space-lg)" }}>
+            <p style={{ margin: 0, fontWeight: 600, color: "var(--lr-ink)" }}>
+              Generation is not attached to this contributor listing yet.
+            </p>
+            <p style={{ margin: "0.4rem 0 0" }}>
+              This listing currently represents contributor voice inventory and license provenance. It is not silently treated as a cloneable TTS voice. Inspect the manifest for rights confidence, attached terms, and backend availability before purchasing.
+            </p>
+          </Notice>
+        )}
+
         {/* Tier 1 — specs, rights, and provenance behind disclosures.
             Shared `name` makes the two an exclusive accordion; `id`s allow
             hash deep-links (browsers auto-open targeted details). */}
@@ -409,6 +447,11 @@ export function VoiceListeningRoom({ voice }: { voice: MarketplaceVoice }) {
             id="specs"
             style={{ marginTop: "var(--lr-space-xl)" }}
           >
+            <p style={{ margin: "0 0 0.75rem", fontSize: "0.875rem" }}>
+              <a href={licenseManifestHref} target="_blank" rel="noopener noreferrer" style={{ color: "var(--lr-accent)" }}>
+                Inspect the machine-readable license manifest →
+              </a>
+            </p>
             <dl className="lr-specs">
               {specRows.map((row) => (
                 <div key={row.label}>
@@ -458,24 +501,34 @@ export function VoiceListeningRoom({ voice }: { voice: MarketplaceVoice }) {
                     </a>
                   )}
                 </div>
-                <div className="flex items-center gap-2 font-mono text-[11px] text-white/40">
-                  <span className="h-px flex-1 bg-gradient-to-r from-[#D6FF2A]/50 via-[#D6FF2A]/20 to-transparent" aria-hidden />
-                  <span className="voisss-phosphor text-[10px]">70%</span>
-                  <span className="h-2 w-px bg-white/20" aria-hidden />
-                  <span className="text-cyan-400/70">30%</span>
-                  <span className="h-px flex-1 bg-gradient-to-l from-cyan-500/30 via-cyan-500/10 to-transparent" aria-hidden />
-                </div>
-                <p className="mt-2 font-mono text-[11px] leading-relaxed text-white/45">
-                  contributor → <span className="text-white/70">70%</span> · protocol → 30% · <span className="voisss-phosphor">platformFeeBps 3000</span> · VoiceLicenseMarket.sol · Base 8453
-                </p>
+                {isPlatformVoice ? (
+                  <p className="mt-2 font-mono text-[11px] leading-relaxed text-white/45">
+                    Provider catalog voice · generation is metered separately · VOISSS has not independently verified contributor consent or payout rights. Inspect the manifest before commercial use.
+                  </p>
+                ) : (
+                  <>
+                    <div className="flex items-center gap-2 font-mono text-[11px] text-white/40">
+                      <span className="h-px flex-1 bg-gradient-to-r from-[#D6FF2A]/50 via-[#D6FF2A]/20 to-transparent" aria-hidden />
+                      <span className="voisss-phosphor text-[10px]">70%</span>
+                      <span className="h-2 w-px bg-white/20" aria-hidden />
+                      <span className="text-cyan-400/70">30%</span>
+                      <span className="h-px flex-1 bg-gradient-to-l from-cyan-500/30 via-cyan-500/10 to-transparent" aria-hidden />
+                    </div>
+                    <p className="mt-2 font-mono text-[11px] leading-relaxed text-white/45">
+                      license purchase → contributor <span className="text-white/70">70%</span> · protocol 30% · <span className="voisss-phosphor">platformFeeBps 3000</span> · VoiceLicenseMarket.sol · Base 8453
+                    </p>
+                  </>
+                )}
               </div>
             </div>
             <p style={{ margin: 0, fontSize: "0.9375rem" }}>
               {voice.trust?.details || "No additional provenance details."}
             </p>
-            <p style={{ margin: "0.75rem 0 0", overflowWrap: "anywhere", fontFamily: "var(--lr-font-mono)", fontSize: "0.8125rem", color: "var(--lr-muted)" }}>
-              Contributor <code className="voisss-phosphor text-xs">{voice.contributorAddress}</code>
-            </p>
+            {!isPlatformVoice && (
+              <p style={{ margin: "0.75rem 0 0", overflowWrap: "anywhere", fontFamily: "var(--lr-font-mono)", fontSize: "0.8125rem", color: "var(--lr-muted)" }}>
+                Contributor <code className="voisss-phosphor text-xs">{voice.contributorAddress}</code>
+              </p>
+            )}
             {isEvmAddress(voice.contributorAddress) && (
               <p style={{ margin: 0 }}>
                 <a
@@ -499,6 +552,18 @@ export function VoiceListeningRoom({ voice }: { voice: MarketplaceVoice }) {
           </Disclosure>
         </div>
       </div>
+      {canPurchaseLicense && (
+        <LicensePurchaseModal
+          key={voice.id}
+          visible={showLicenseModal}
+          onClose={() => setShowLicenseModal(false)}
+          voiceId={voice.contractVoiceId || voice.id}
+          voiceName={name}
+          voicePreviewUrl={voice.sampleUrl}
+          licenseType={voice.licenseType || "non-exclusive"}
+          priceUsdcAtomic={voice.price || "0"}
+        />
+      )}
     </main>
   );
 }

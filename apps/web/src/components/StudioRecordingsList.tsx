@@ -1,12 +1,7 @@
 "use client";
 
-import { useState, useCallback, useEffect, useRef } from "react";
-import {
-  RecordingCard,
-  SocialShare,
-  BaseModal,
-  type ShareableRecording,
-} from "@voisss/ui";
+import { useCallback, useEffect, useRef } from "react";
+import { RecordingCard } from "@voisss/ui";
 import MascotEmptyState from "./MascotEmptyState";
 import {
   useListeningPlayback,
@@ -33,13 +28,11 @@ interface StudioRecordingsListProps {
     createdAt: string;
   }>;
   isLoading?: boolean;
-  isAuthenticated: boolean;
   onDeleteLocal?: (recordingId: string) => void;
-  userId?: string;
 }
 
 /**
- * Encapsulates the playback, deletion, and sharing logic for the recordings gallery.
+ * Encapsulates playback and deletion for the recordings gallery.
  * This is a `"use client"` boundary — it keeps browser-only APIs (Audio, URL.createObjectURL)
  * isolated so the parent page doesn't need them.
  */
@@ -47,14 +40,10 @@ export default function StudioRecordingsList({
   recordings,
   localRecordings,
   isLoading,
-  isAuthenticated,
   onDeleteLocal,
-  userId,
 }: StudioRecordingsListProps) {
   const { player } = useListeningRoom();
   const playback = useListeningPlayback();
-  const [sharingRecording, setSharingRecording] =
-    useState<ShareableRecording | null>(null);
   // Blob URLs minted for local (un-uploaded) recordings. Revoked on delete /
   // unmount so repeated play/pause cycles never leak object URLs.
   const blobUrls = useRef(new Map<string, string>());
@@ -152,10 +141,6 @@ export default function StudioRecordingsList({
     [player, playback.track?.id, onDeleteLocal]
   );
 
-  const handleShareRecording = (recording: ShareableRecording) => {
-    setSharingRecording(recording);
-  };
-
   return (
     <>
       {recordings.length > 0 && (
@@ -175,7 +160,6 @@ export default function StudioRecordingsList({
               onPlay={handlePlayRecording}
               onPause={handlePauseRecording}
               onDelete={recording.onChain ? undefined : handleDeleteRecording}
-              onShare={handleShareRecording}
             />
           ))}
         </div>
@@ -188,26 +172,6 @@ export default function StudioRecordingsList({
         />
       )}
 
-      {/* Sharing Modal */}
-      <BaseModal
-        visible={!!sharingRecording}
-        onClose={() => setSharingRecording(null)}
-        title="Share Recording"
-      >
-        {sharingRecording && (
-          <SocialShare
-            recording={sharingRecording}
-            userId={userId}
-            generateReferralCode={async (refUserId: string, recordingId: string) => {
-              const hash = btoa(`${refUserId}:${recordingId}`).slice(0, 8);
-              return hash;
-            }}
-            onShare={(platform: string, url: string) => {
-              console.log(`Shared to ${platform}:`, url);
-            }}
-          />
-        )}
-      </BaseModal>
     </>
   );
 }

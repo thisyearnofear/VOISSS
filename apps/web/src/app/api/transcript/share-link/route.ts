@@ -1,32 +1,20 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { TimedTranscriptSchema } from '@voisss/shared/types/transcript';
+import { NextResponse } from "next/server";
 
-export const runtime = 'nodejs';
-
-type ShareLinkRequest = {
-  transcript: unknown;
-  templateId: string;
-};
+export const runtime = "nodejs";
 
 /**
- * Share link endpoint stub.
- *
- * In v1 this simply returns a deterministic URL that can later be backed by
- * persisted storage (db/ipfs). We keep the contract stable so the front-end
- * doesn't need rewrites.
+ * Transcript share links are retired until transcripts are durably persisted.
+ * The previous endpoint minted /studio URLs even though /studio did not exist
+ * and the transcript was never stored, so every shared link dead-ended.
  */
-export async function POST(req: NextRequest) {
-  try {
-    const body = (await req.json()) as ShareLinkRequest;
-    const transcript = TimedTranscriptSchema.parse(body.transcript);
-
-    const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || process.env.NEXT_PUBLIC_APP_URL || '';
-    // For now we cannot persist, so we return a URL that can be used once we add persistence.
-    // Keeping stable shape for future.
-    const url = `${baseUrl}/studio?transcriptId=${encodeURIComponent(transcript.id)}&templateId=${encodeURIComponent(body.templateId)}`;
-
-    return NextResponse.json({ ok: true, url });
-  } catch (err: any) {
-    return NextResponse.json({ error: err?.message || 'Failed to create share link' }, { status: 500 });
-  }
+export async function POST() {
+  return NextResponse.json(
+    {
+      ok: false,
+      error: "Transcript share links are retired",
+      reason:
+        "Sharing requires durable transcript persistence and a real read-only transcript route. Use the transcript export flow instead.",
+    },
+    { status: 410 },
+  );
 }

@@ -27,17 +27,6 @@ export const queryClient = new QueryClient({
 
 // Query keys factory for consistent key management
 export const queryKeys = {
-  // Mission-related queries
-  missions: {
-    all: ['missions'] as const,
-    lists: () => [...queryKeys.missions.all, 'list'] as const,
-    list: (filters: Record<string, any>) => [...queryKeys.missions.lists(), filters] as const,
-    details: () => [...queryKeys.missions.all, 'detail'] as const,
-    detail: (id: string) => [...queryKeys.missions.details(), id] as const,
-    userMissions: (userId: string) => [...queryKeys.missions.all, 'user', userId] as const,
-    stats: (userId?: string) => [...queryKeys.missions.all, 'stats', userId] as const,
-  },
-  
   // Recording-related queries
   recordings: {
     all: ['recordings'] as const,

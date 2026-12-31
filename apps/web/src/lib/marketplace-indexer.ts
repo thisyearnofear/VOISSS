@@ -54,6 +54,8 @@ export interface MarketplaceVoice {
     listingTxHash?: string;
     listedAt?: number;
   };
+  licenseTerms?: Record<string, unknown>;
+  licenseManifestUrl?: string;
 }
 
 interface ListingFilters {
@@ -352,6 +354,53 @@ async function fetchRpcListings(): Promise<ListingAccumulator[]> {
     .filter((item) => item.isActive);
 }
 
+type CurrentListingState = {
+  contributor: Address;
+  price: bigint;
+  isExclusive: boolean;
+  isActive: boolean;
+  totalSales: bigint;
+  totalUsage: bigint;
+};
+
+/**
+ * Events are discovery hints; current contract state is authoritative. This
+ * matters for repricing because VoicePriceUpdated does not mutate the original
+ * VoiceListed event, and for delisting because historical event scans are easy
+ * to get wrong. Multicall keeps the read bounded for small catalogs.
+ */
+async function fetchCurrentListingStates(voiceIds: bigint[]): Promise<Map<string, CurrentListingState>> {
+  if (!marketAddress || voiceIds.length === 0) {
+    return new Map();
+  }
+
+  const results = await client.multicall({
+    contracts: voiceIds.map((voiceId) => ({
+      address: marketAddress,
+      abi: VoiceLicenseMarketABI as any,
+      functionName: 'getListing',
+      args: [voiceId],
+    })),
+    allowFailure: true,
+  });
+
+  const states = new Map<string, CurrentListingState>();
+  results.forEach((entry, index) => {
+    if (entry.status !== 'success' || !entry.result) return;
+    const value = entry.result as any;
+    const state: CurrentListingState = {
+      contributor: value.contributor ?? value[0],
+      price: BigInt(value.price ?? value[1] ?? 0),
+      isExclusive: Boolean(value.isExclusive ?? value[2]),
+      isActive: Boolean(value.isActive ?? value[3]),
+      totalSales: BigInt(value.totalSales ?? value[4] ?? 0),
+      totalUsage: BigInt(value.totalUsage ?? value[5] ?? 0),
+    };
+    states.set(voiceIds[index].toString(), state);
+  });
+  return states;
+}
+
 async function fetchRecordingMetadata(voiceIds: bigint[]) {
   if (!voiceRecordsAddress || voiceIds.length === 0) {
     return new Map<string, unknown>();
@@ -410,22 +459,23 @@ function buildTrust(metadata: Record<string, unknown>, source: Source) {
   const humanityVerdict =
     typeof humanity?.verdict === "string" ? humanity.verdict : undefined;
 
-  if (humanityStatus === "verified-human") {
+  if (humanityStatus === "human-like" || humanityStatus === "verified-human") {
     return {
-      badge: humanityBadge || "Gemini-Verified Human",
-      status: "verified" as const,
+      badge: humanityBadge || "Human-likeness signal",
+      status: "provenance" as const,
       source,
-      details: humanityVerdict || "Audio passed human-likeness checks.",
+      details:
+        "Automated analysis suggests human-like audio characteristics. This does not verify identity, consent, ownership, or licensing rights.",
     };
   }
 
   if (humanityStatus === "review-needed" || humanityStatus === "uncertain") {
     return {
-      badge: humanityBadge || "Trust Review",
+      badge: humanityBadge || "Rights review",
       status: "review" as const,
       source,
       details:
-        humanityVerdict || "Sample needs manual review before stronger claims.",
+        humanityVerdict || "Sample needs manual review before stronger provenance or rights claims.",
     };
   }
 
@@ -433,8 +483,16 @@ function buildTrust(metadata: Record<string, unknown>, source: Source) {
     badge: "Onchain Provenance",
     status: "provenance" as const,
     source,
-    details: "Listing source is the live Base contract state.",
+    details: "Listing source is live Base contract state with a VoiceRecords ownership cross-check. This is provenance evidence, not independent legal verification.",
   };
+}
+
+function extractLicenseTerms(metadata: Record<string, unknown>): Record<string, unknown> | undefined {
+  const candidate = metadata.licenseTerms ?? metadata.license ?? metadata.rights;
+  if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) {
+    return undefined;
+  }
+  return candidate as Record<string, unknown>;
 }
 
 export async function getMarketplaceListings(
@@ -446,11 +504,26 @@ export async function getMarketplaceListings(
       return null;
     })) || (await fetchRpcListings());
 
-  const metadataMap = await fetchRecordingMetadata(
-    indexedListings.map((listing) => listing.voiceId)
-  );
+  const voiceIds = indexedListings.map((listing) => listing.voiceId);
+  const [metadataMap, currentStates] = await Promise.all([
+    fetchRecordingMetadata(voiceIds),
+    fetchCurrentListingStates(voiceIds),
+  ]);
 
-  const voices = indexedListings.map((listing) => {
+  const voices = indexedListings.flatMap((eventListing) => {
+    const currentState = currentStates.get(eventListing.voiceId.toString());
+    if (!currentState?.isActive) {
+      return [];
+    }
+    const listing = {
+      ...eventListing,
+      contributor: currentState.contributor,
+      price: currentState.price,
+      isExclusive: currentState.isExclusive,
+      isActive: currentState.isActive,
+      totalSales: currentState.totalSales,
+      totalUsage: currentState.totalUsage,
+    };
     const recordingResult = metadataMap.get(listing.voiceId.toString());
     const recording =
       recordingResult && typeof recordingResult === "object" && "result" in recordingResult
@@ -466,25 +539,31 @@ export async function getMarketplaceListings(
     const createdAt =
       typeof tuple?.[5] === "bigint" ? Number(tuple[5]) * 1000 : undefined;
 
+    const owner = typeof tuple?.[0] === "string" ? tuple[0] : undefined;
+    const hasOwner = Boolean(owner && /^0x[a-fA-F0-9]{40}$/.test(owner) && owner !== "0x0000000000000000000000000000000000000000");
+    if (!hasOwner || owner!.toLowerCase() !== listing.contributor.toLowerCase()) {
+      // VoiceLicenseMarket itself does not prove that the listing signer owns
+      // the referenced VoiceRecords token. Do not sell or advertise inventory
+      // whose listing contributor cannot be tied back to the provenance owner.
+      console.warn("[marketplace-indexer] excluding listing with missing/mismatched VoiceRecords owner", {
+        voiceId: listing.voiceId.toString(),
+        contributor: listing.contributor,
+        owner,
+      });
+      return [];
+    }
+
     const parsedMetadata = normalizeMetadata(rawMetadata);
     const voiceProfile = buildVoiceProfile(parsedMetadata, title);
     const trust = buildTrust(parsedMetadata, listing.source);
 
-    // Dynamic reputation data from AgentSecurityService (Track 2: Agent Spend Governance & Identity)
-    const reputation = {
-      trustScore: 85, // Default for verified contributors
-      reputation: 920,
-      threatLevel: 'green' as const
-    };
-
-    return {
+    return [{
       id: `voice_${listing.voiceId.toString()}`,
       contractVoiceId: listing.voiceId.toString(),
       contributorAddress: listing.contributor,
       price: listing.price.toString(),
       licenseType: listing.isExclusive ? "exclusive" : "non-exclusive",
       voiceProfile,
-      reputation,
       metadata: {
         title,
         duration:
@@ -511,13 +590,14 @@ export async function getMarketplaceListings(
       status: listing.isActive ? "approved" : "delisted",
       sampleUrl: buildSampleUrl(ipfsHash),
       trust,
+      licenseTerms: extractLicenseTerms(parsedMetadata),
       provenance: {
         source: listing.source,
         contractAddress: marketAddress,
         listingTxHash: listing.transactionHash,
         listedAt: listing.listedAt,
       },
-    } satisfies MarketplaceVoice;
+    }] satisfies MarketplaceVoice[];
   });
 
   return applyFilters(voices, filters);
@@ -533,6 +613,7 @@ interface ElevenLabsVoice {
   name?: string;
   description?: string;
   preview_url?: string;
+  category?: string;
   labels?: {
     accent?: string;
     age?: string;
@@ -540,6 +621,8 @@ interface ElevenLabsVoice {
     use_case?: string;
     descriptive?: string;
     language?: string;
+    contributor?: string;
+    [key: string]: string | undefined;
   };
 }
 
@@ -549,6 +632,14 @@ function normalizeLanguage(language?: string, accent?: string): string {
     return accent === "british" ? "en-GB" : "en-US";
   }
   return language;
+}
+
+function isProviderCatalogVoice(v: ElevenLabsVoice): boolean {
+  // ElevenLabs account voices can include contributor clones/generated voices.
+  // Those are not public provider-catalog inventory and must never become
+  // browsable or generation-capable merely because they exist in the shared
+  // provider account.
+  return v.category === 'premade';
 }
 
 function mapPlatformVoice(v: ElevenLabsVoice): MarketplaceVoice {
@@ -576,30 +667,50 @@ function mapPlatformVoice(v: ElevenLabsVoice): MarketplaceVoice {
     status: "approved",
     source: "platform",
     sampleUrl: v.preview_url,
-    reputation: { trustScore: 95, reputation: 1000, threatLevel: "green" },
     trust: {
-      badge: "Platform Voice",
-      status: "verified",
+      badge: "Provider Catalog",
+      status: "provenance",
       source: "catalog",
-      details: "ElevenLabs catalog voice — instant generation, pay per use.",
+      details: "ElevenLabs catalog voice — instant generation under provider terms; VOISSS has not independently verified consent or commercial-use scope.",
     },
     provenance: { source: "catalog" },
   };
 }
 
-let platformCache: { voices: MarketplaceVoice[]; at: number } | null = null;
+let providerRawCache: { voices: ElevenLabsVoice[]; at: number } | null = null;
 const PLATFORM_TTL_MS = 60_000;
 
-async function fetchPlatformVoices(origin?: string): Promise<MarketplaceVoice[]> {
-  if (platformCache && Date.now() - platformCache.at < PLATFORM_TTL_MS) {
-    return platformCache.voices;
+async function fetchRawProviderVoices(origin?: string): Promise<ElevenLabsVoice[]> {
+  if (providerRawCache && Date.now() - providerRawCache.at < PLATFORM_TTL_MS) {
+    return providerRawCache.voices;
   }
 
-  // Prefer the same-origin /api/voices path — nginx proxies it to the
-  // voice backend (allowlisted origin); fall back to the backend URL directly
-  // when explicitly configured. Hardcoded voisss.famile.xyz is not a default —
-  // it only participates when backendApiUrl is set.
+  // Prefer the web app's own server-side provider credentials. The legacy
+  // nginx/backend proxy remains only as a compatibility fallback for the
+  // current production split deployment.
+  if (process.env.ELEVENLABS_API_KEY) {
+    try {
+      const res = await fetch('https://api.elevenlabs.io/v1/voices', {
+        headers: { 'xi-api-key': process.env.ELEVENLABS_API_KEY },
+        cache: 'no-store',
+        signal: AbortSignal.timeout(8_000),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const raw: ElevenLabsVoice[] = Array.isArray(data?.voices) ? data.voices : [];
+        if (raw.length > 0) {
+          providerRawCache = { voices: raw, at: Date.now() };
+          return raw;
+        }
+      }
+    } catch {
+      // Fall through to compatibility proxies.
+    }
+  }
+
   const candidates = [
+    // backend /api/voices catalog reads are intentionally public inventory
+    // metadata; generation and contributor-owned clone enumeration are not.
     origin ? `${origin}/api/voices` : null,
     backendApiUrl ? `${backendApiUrl}/api/voices` : null,
   ].filter((u): u is string => !!u);
@@ -616,15 +727,55 @@ async function fetchPlatformVoices(origin?: string): Promise<MarketplaceVoice[]>
         ? data.voices
         : [];
       if (raw.length === 0) continue;
-      const voices = raw.map(mapPlatformVoice);
-      platformCache = { voices, at: Date.now() };
-      return voices;
+      providerRawCache = { voices: raw, at: Date.now() };
+      return raw;
     } catch {
       continue;
     }
   }
 
   return [];
+}
+
+async function fetchPlatformVoices(origin?: string): Promise<MarketplaceVoice[]> {
+  const raw = await fetchRawProviderVoices(origin);
+  return raw.filter(isProviderCatalogVoice).map(mapPlatformVoice);
+}
+
+export interface ContributorProviderVoice {
+  voiceId: string;
+  name?: string;
+  category?: string;
+  contributorAddress: string;
+}
+
+/**
+ * Provider voices explicitly tagged by the server-side clone flow as belonging
+ * to a contributor. These are private/controlled provider inventory, not
+ * marketplace inventory. They may be used only in authenticated owner-only
+ * contributor tooling until a explicit license + generation binding exists.
+ */
+export async function getContributorProviderVoices(
+  ownerAddress: string,
+  origin?: string
+): Promise<ContributorProviderVoice[]> {
+  const normalizedOwner = ownerAddress.toLowerCase();
+  const raw = await fetchRawProviderVoices(origin);
+  return raw
+    .filter((voice) =>
+      voice.category !== 'premade' &&
+      voice.labels?.contributor?.toLowerCase() === normalizedOwner
+    )
+    .map((voice) => ({
+      voiceId: voice.voice_id,
+      name: voice.name,
+      category: voice.category,
+      contributorAddress: voice.labels?.contributor || ownerAddress,
+    }));
+}
+
+export async function getPlatformVoices(origin?: string): Promise<MarketplaceVoice[]> {
+  return fetchPlatformVoices(origin);
 }
 
 /**

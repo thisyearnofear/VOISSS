@@ -1,11 +1,9 @@
 "use client";
 
-import React, { useState, useRef, useEffect, useCallback, Suspense } from "react";
+import React, { useState, useRef, useEffect, useCallback, Suspense, useMemo } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Loader2, Mic, Pause, Play, Share2, Check, Zap } from "lucide-react";
-import { BuyCreditsModal } from "../../components/payment/BuyCreditsModal";
-import { MascotEvents, publishAppEvent } from "@/lib/mascot-events";
+import { Loader2, Mic, Pause, Play, Share2, Check } from "lucide-react";
 import type { MarketplaceVoice } from "@/lib/marketplace-indexer";
 import { useListeningRoom, useListeningPlayback } from "@/contexts/ListeningRoomContext";
 import { useVoiceCatalog } from "@/hooks/useVoiceCatalog";
@@ -29,10 +27,17 @@ function GeneratePageInner() {
   const { draft, ready, updateDraft, player } = useListeningRoom();
   const playback = useListeningPlayback();
   const { query, voices } = useVoiceCatalog();
+  // Generation requires an actual provider voice identity. Contributor
+  // marketplace listings are license/provenance inventory, not silently
+  // cloneable TTS voices, so they stay in Discover until an explicit backend
+  // voice id and rights terms are attached.
+  const generationVoices = useMemo(
+    () => voices.filter((voice) => voice.source === "platform"),
+    [voices]
+  );
 
   const [selectedVoice, setSelectedVoice] = useState<MarketplaceVoice | null>(null);
   const [voiceUnavailable, setVoiceUnavailable] = useState(false);
-  const [showBuyCredits, setShowBuyCredits] = useState(false);
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState(false);
   const [archetype, setArchetype] = useState<string | undefined>(undefined);
@@ -41,37 +46,16 @@ function GeneratePageInner() {
   const trackVocalize = useCallback(() => {
     if (!selectedVoice) return;
     trackGenerationSucceeded(selectedVoice.id);
-    publishAppEvent({
-      type: "voice:complete",
-      voiceId: selectedVoice.contractVoiceId || selectedVoice.id,
-    });
-    // Outcome telemetry — a completed generation is the strongest signal in
-    // the match funnel (brief → shown → previewed → vocalized).
-    fetch("/api/marketplace/match-events", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        event: "voice_vocalize",
-        voiceId: selectedVoice.id,
-        brief: draft.brief.trim(),
-      }),
-      keepalive: true,
-    }).catch(() => {});
-  }, [selectedVoice, draft.brief]);
+  }, [selectedVoice]);
 
   const trackStart = useCallback(() => {
     if (!selectedVoice) return;
     trackGenerationStarted(selectedVoice.id);
-    publishAppEvent({
-      type: "voice:generate",
-      voiceId: selectedVoice.contractVoiceId || selectedVoice.id,
-    });
   }, [selectedVoice]);
 
   const selectedVoiceId = selectedVoice?.id ?? "unknown";
   const trackError = useCallback((message: string) => {
     trackGenerationFailed(selectedVoiceId, message);
-    publishAppEvent({ type: "error", message: `voice generation: ${message}` });
   }, [selectedVoiceId]);
 
   const {
@@ -105,7 +89,7 @@ function GeneratePageInner() {
   // Load the real marketplace catalog — same voices buyers see.
   // Seed brief from deep link — e.g. /generate?brief=calm meditation narrator
   useEffect(() => {
-    if (!ready || !query.isSuccess || !voices.length) return;
+    if (!ready || !query.isSuccess || !generationVoices.length) return;
     const key = searchParams.toString();
     if (lastAppliedParams.current === key) return;
     lastAppliedParams.current = key;
@@ -114,7 +98,7 @@ function GeneratePageInner() {
 
     const requested = searchParams.get("voiceId");
     const { voice, requestedInvalid } = pickInitialVoice(
-      voices,
+      generationVoices,
       requested,
       draft.voiceId
     );
@@ -129,7 +113,7 @@ function GeneratePageInner() {
     }
     const paramBrief = searchParams.get("brief");
     if (paramBrief !== null) updateDraft({ brief: paramBrief.slice(0, 500) });
-  }, [searchParams, ready, query.isSuccess, voices, draft.voiceId, updateDraft, cancel]);
+  }, [searchParams, ready, query.isSuccess, generationVoices, draft.voiceId, updateDraft, cancel]);
 
   // Optional intent matching — reorders the picker and shows fit + reasons.
   useEffect(() => {
@@ -166,7 +150,7 @@ function GeneratePageInner() {
   };
 
   const handleVoiceChange = (id: string) => {
-    const voice = voices.find((v) => v.id === id) || null;
+    const voice = generationVoices.find((v) => v.id === id) || null;
     setSelectedVoice(voice);
     setVoiceUnavailable(false);
     if (voice) trackVoiceSelected(voice.id);
@@ -225,19 +209,22 @@ function GeneratePageInner() {
         disabled={generating || query.isLoading}
       >
         {query.isLoading && <option value="">Loading voices…</option>}
-        {!query.isLoading && voices.length === 0 && (
-          <option value="">No voices available</option>
+        {!query.isLoading && generationVoices.length === 0 && (
+          <option value="">No generation-enabled voices available</option>
         )}
-        {!selectedVoice && !query.isLoading && voices.length > 0 && (
+        {!selectedVoice && !query.isLoading && generationVoices.length > 0 && (
           <option value="">Select a voice</option>
         )}
-        {voices.map((voice) => (
+        {generationVoices.map((voice) => (
           <option key={voice.id} value={voice.id}>
             {voiceDisplayName(voice)}
             {voiceMetaLine(voice) ? ` — ${voiceMetaLine(voice)}` : ""}
           </option>
         ))}
       </select>
+      <p className="lr-quiet" style={{ marginTop: "0.5rem" }}>
+        Workspace generation currently supports provider catalog voices with a real generation identity. Contributor license listings stay in Discover until an explicit backend voice and license terms are attached.
+      </p>
 
       {selectedVoice && (
         <div style={{ marginTop: "0.75rem" }}>
@@ -271,7 +258,6 @@ function GeneratePageInner() {
 
   return (
     <main id="listening-main">
-      <MascotEvents />
       <div className="lr-wrap">
         {/* Header */}
         <nav className="lr-breadcrumb" aria-label="Breadcrumb">
@@ -373,14 +359,12 @@ function GeneratePageInner() {
                   {/* Conversion */}
                   <p style={{ margin: 0, fontWeight: 600 }}>Preview limit reached</p>
                   <p style={{ margin: "0.4rem 0 0.75rem" }}>
-                    Browser previews are used up. Credits are for API usage.
+                    Browser previews are used up. Paid generation is available through the agent API with x402 payment and license receipts.
                   </p>
                   {/* API teaser */}
                   <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-                    <Link href="/developers" className="lr-btn lr-btn-ghost">Developers</Link>
-                    <Button onClick={() => setShowBuyCredits(true)}>
-                      <Zap className="w-4 h-4" aria-hidden /> Buy API credits
-                    </Button>
+                    <Link href="/developers" className="lr-btn lr-btn-primary">Use the API</Link>
+                    <Link href="/marketplace" className="lr-btn lr-btn-ghost">Keep listening</Link>
                   </div>
                 </Notice>
               )}
@@ -438,10 +422,6 @@ function GeneratePageInner() {
           </details>
         </div>
 
-        <BuyCreditsModal
-          isOpen={showBuyCredits}
-          onClose={() => setShowBuyCredits(false)}
-        />
       </div>
     </main>
   );

@@ -80,6 +80,28 @@ export interface X402PaymentPayload {
   validAfter: string;
   validBefore: string;
   nonce: string;
+  /** Present for canonical x402 wire payloads; absent only in the legacy VOISSS flat compatibility shape. */
+  scheme?: string;
+  network?: string;
+  x402Version?: number;
+}
+
+/** Canonical x402 wire payload emitted by standard x402 clients. */
+export interface X402WirePaymentPayload {
+  x402Version: number;
+  scheme: string;
+  network: string;
+  payload: {
+    signature: string;
+    authorization: {
+      from: string;
+      to: string;
+      value: string;
+      validAfter: string | number;
+      validBefore: string | number;
+      nonce: string;
+    };
+  };
 }
 
 // ============================================================================
@@ -149,7 +171,7 @@ export class X402Client {
    * Create payment requirements for x402 protocol
    * 
    * @param resourceUrl - The API endpoint being paid for
-   * @param amount - Payment amount in USDC wei (bigint) or as string ("$0.01" or "1000000")
+   * @param amount - Payment amount in atomic USDC units (bigint) or as string ("$0.01" or "1000000")
    * @param payTo - REQUIRED: Recipient wallet address (must be provided by caller)
    * @param description - Optional description of the payment
    * @throws Error if payTo is not provided or is invalid
@@ -160,14 +182,14 @@ export class X402Client {
     payTo: string,
     description: string = ''
   ): X402PaymentRequirements {
-    let weiAsString: string;
+    let amountAtomicUnits: string;
 
     if (typeof amount === 'bigint') {
-      weiAsString = amount.toString();
+      amountAtomicUnits = amount.toString();
     } else if (typeof amount === 'string') {
-      // If it's a pure numeric string (no $ and no .), assume it's already wei
+      // If it's a pure numeric string (no $ and no .), assume it's already atomic USDC units
       if (/^\d+$/.test(amount)) {
-        weiAsString = amount;
+        amountAtomicUnits = amount;
       } else {
         // Handle currency strings like "$0.01" or "0.01"
         const match = amount.match(/\$?([\d.]+)/);
@@ -175,11 +197,11 @@ export class X402Client {
           throw new Error(`Invalid amount format: ${amount}`);
         }
         
-        // Use a safer way to convert to wei than Math.floor(float * 1M)
+        // Use integer arithmetic rather than floating-point multiplication.
         const parts = match[1].split('.');
         const whole = parts[0] || '0';
         const fraction = (parts[1] || '').padEnd(6, '0').slice(0, 6);
-        weiAsString = (BigInt(whole) * 1_000_000n + BigInt(fraction)).toString();
+        amountAtomicUnits = (BigInt(whole) * 1_000_000n + BigInt(fraction)).toString();
       }
     } else {
       throw new Error(`Unsupported amount type: ${typeof amount}`);
@@ -205,7 +227,7 @@ export class X402Client {
     return {
       scheme: 'exact',
       network: this.networkId,
-      maxAmountRequired: weiAsString,
+      maxAmountRequired: amountAtomicUnits,
       resource: resourceUrl,
       description,
       mimeType: 'application/json',
@@ -222,7 +244,7 @@ export class X402Client {
   async verifyPayment(
     payment: X402PaymentPayload,
     requirements: X402PaymentRequirements
-  ): Promise<{ success: boolean; txHash?: string; error?: string }> {
+  ): Promise<{ success: boolean; error?: string }> {
     const { signature, from, to, value, validAfter, validBefore, nonce } = payment;
 
     try {
@@ -270,21 +292,98 @@ export class X402Client {
 
       const result = await response.json();
       
-      console.log('[x402] CDP verification result:', {
-        success: result.success ?? result.isValid,
-        txHash: result.txHash,
-      });
+      const isValid = result.isValid === true || result.success === true;
+      console.log('[x402] CDP verification result:', { success: isValid });
 
+      // Verification is not settlement. Even if a facilitator implementation
+      // echoes a transaction-like field here, never expose it as a txHash from
+      // verify: only a successful /settle response may produce payment proof.
       return {
-        success: result.success ?? result.isValid ?? true,
-        txHash: result.txHash,
-        error: result.error || result.invalidReason,
+        success: isValid,
+        error: isValid ? undefined : result.error || result.invalidReason || result.invalidMessage || 'Payment verification failed',
       };
     } catch (error) {
       console.error('[x402] Payment verification exception:', error);
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Verification failed',
+      };
+    }
+  }
+
+  /**
+   * Settle a previously verified payment through the configured facilitator.
+   *
+   * Verification alone only proves that an EIP-3009 authorization is well formed;
+   * it does not transfer USDC or consume the nonce. Resource servers must settle
+   * before exposing paid output. Both v1 (`txHash`) and v2 (`transaction`)
+   * facilitator response shapes are normalized here.
+   */
+  async settlePayment(
+    payment: X402PaymentPayload,
+    requirements: X402PaymentRequirements
+  ): Promise<{ success: boolean; txHash?: string; error?: string; payer?: string; network?: string }> {
+    const { signature, from, to, value, validAfter, validBefore, nonce } = payment;
+
+    try {
+      const authHeaders = await this.getCdpAuthHeaders('POST', '/platform/v2/x402/settle');
+      const requestBody = {
+        x402Version: 1,
+        paymentPayload: {
+          x402Version: 1,
+          scheme: requirements.scheme,
+          network: requirements.network,
+          payload: {
+            signature,
+            authorization: { from, to, value, validAfter, validBefore, nonce },
+          },
+        },
+        paymentRequirements: requirements,
+      };
+
+      const response = await fetch(`${this.config.facilitatorUrl}/settle`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...authHeaders,
+        },
+        body: JSON.stringify(requestBody),
+      });
+
+      if (!response.ok) {
+        const errorText = await response.text();
+        console.error('[x402] Facilitator settlement error:', {
+          status: response.status,
+          statusText: response.statusText,
+          body: errorText,
+        });
+        return { success: false, error: `Settlement error (${response.status}): ${errorText}` };
+      }
+
+      const result = await response.json();
+      const txHash = result.transaction || result.txHash || result.transactionHash;
+      const success = result.success === true && typeof txHash === 'string' && txHash.length > 0;
+      console.log('[x402] Facilitator settlement result:', {
+        success,
+        transaction: txHash,
+        payer: result.payer,
+        network: result.network,
+      });
+
+      return {
+        success,
+        txHash: success ? txHash : undefined,
+        payer: result.payer,
+        network: result.network,
+        error: success
+          ? undefined
+          : result.errorMessage || result.errorReason || result.error || 'Payment settlement failed or returned no transaction hash',
+      };
+    } catch (error) {
+      console.error('[x402] Payment settlement exception:', error);
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : 'Settlement failed',
       };
     }
   }
@@ -324,7 +423,7 @@ export class X402Client {
       }
 
       const result = await response.json();
-      return { valid: result.isValid ?? result.valid ?? true };
+      return { valid: result.isValid === true || result.valid === true };
     } catch (error) {
       return {
         valid: false,
@@ -398,8 +497,16 @@ export class X402Client {
 export function createPaymentRequiredResponse(
   requirements: X402PaymentRequirements
 ): Response {
+  // x402 v1 clients look for the standard `accepts` array. Keep the legacy
+  // top-level `requirements` mirror as a compatibility convenience for older
+  // VOISSS integrations; new clients should consume `accepts[0]`.
   return new Response(
-    JSON.stringify({ error: 'Payment required', requirements }),
+    JSON.stringify({
+      x402Version: 1,
+      error: 'Payment required',
+      accepts: [requirements],
+      requirements,
+    }),
     {
       status: 402,
       headers: {
@@ -410,13 +517,68 @@ export function createPaymentRequiredResponse(
   );
 }
 
+function normalizePaymentPayload(input: unknown): X402PaymentPayload | null {
+  if (!input || typeof input !== 'object') return null;
+
+  // Legacy VOISSS shape: flat authorization fields.
+  const legacy = input as Partial<X402PaymentPayload>;
+  if (
+    typeof legacy.signature === 'string' &&
+    typeof legacy.from === 'string' &&
+    typeof legacy.to === 'string' &&
+    legacy.value != null &&
+    legacy.validAfter != null &&
+    legacy.validBefore != null &&
+    typeof legacy.nonce === 'string'
+  ) {
+    return {
+      signature: legacy.signature,
+      from: legacy.from,
+      to: legacy.to,
+      value: String(legacy.value),
+      validAfter: String(legacy.validAfter),
+      validBefore: String(legacy.validBefore),
+      nonce: legacy.nonce,
+    };
+  }
+
+  // Standard x402 shape: payload.signature + payload.authorization.
+  const wire = input as Partial<X402WirePaymentPayload>;
+  const authorization = wire.payload?.authorization;
+  if (
+    typeof wire.payload?.signature === 'string' &&
+    authorization &&
+    typeof authorization.from === 'string' &&
+    typeof authorization.to === 'string' &&
+    authorization.value != null &&
+    authorization.validAfter != null &&
+    authorization.validBefore != null &&
+    typeof authorization.nonce === 'string'
+  ) {
+    return {
+      signature: wire.payload.signature,
+      from: authorization.from,
+      to: authorization.to,
+      value: String(authorization.value),
+      validAfter: String(authorization.validAfter),
+      validBefore: String(authorization.validBefore),
+      nonce: authorization.nonce,
+      ...(typeof wire.scheme === 'string' && { scheme: wire.scheme }),
+      ...(typeof wire.network === 'string' && { network: wire.network }),
+      ...(typeof wire.x402Version === 'number' && { x402Version: wire.x402Version }),
+    };
+  }
+
+  return null;
+}
+
 export function parsePaymentHeader(header: string | null): X402PaymentPayload | null {
   if (!header) return null;
   try {
-    return JSON.parse(header) as X402PaymentPayload;
+    return normalizePaymentPayload(JSON.parse(header));
   } catch {
     try {
-      return JSON.parse(Buffer.from(header, 'base64').toString('utf-8')) as X402PaymentPayload;
+      return normalizePaymentPayload(JSON.parse(Buffer.from(header, 'base64').toString('utf-8')));
     } catch {
       return null;
     }

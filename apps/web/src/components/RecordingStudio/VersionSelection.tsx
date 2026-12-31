@@ -15,8 +15,6 @@ interface VersionSelectionProps {
   versions: AudioVersion[];
   activeVersionId: string;
   selectedVersionIds: Set<string>;
-  userTier: string;
-  remainingQuota: { saves: number };
   onSelectedVersionIdsChange: (
     updater: (prev: Set<string>) => Set<string>
   ) => void;
@@ -32,8 +30,6 @@ export default function VersionSelection({
   versions,
   activeVersionId,
   selectedVersionIds,
-  userTier,
-  remainingQuota,
   onSelectedVersionIdsChange,
   onSetActive,
   onDeleteVersion,
@@ -98,24 +94,16 @@ export default function VersionSelection({
           <button
             onClick={() => onOpenTool("memory")}
             className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/20 rounded-lg text-xs font-bold text-indigo-300 hover:text-indigo-200 transition-colors"
-            title="Open AI Memory Archive"
+            title="Open evidence archive"
           >
             <Database className="w-3.5 h-3.5" />
-            Memory Archive
+            Evidence archive
           </button>
-          {userTier === "free" && (
-            <div className="text-right text-xs">
-              <span
-                className={
-                  selectedVersionIds.size > remainingQuota.saves
-                    ? "text-red-400"
-                    : "text-green-400"
-                }
-              >
-                {selectedVersionIds.size} of {remainingQuota.saves} saves
-              </span>
-            </div>
-          )}
+          <div className="text-right text-xs">
+            <span className="text-green-400">
+              {selectedVersionIds.size} selected
+            </span>
+          </div>
         </div>
       </div>
 
@@ -291,13 +279,6 @@ export default function VersionSelection({
               {selectedVersionIds.size} of {versions.length}
             </span>
           </div>
-          {userTier === "free" &&
-            selectedVersionIds.size > remainingQuota.saves && (
-              <div className="text-red-400 text-xs">
-                ⚠️ Exceeds remaining saves ({remainingQuota.saves}). Upgrade to
-                save more versions.
-              </div>
-            )}
         </div>
       )}
 

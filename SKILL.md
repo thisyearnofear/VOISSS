@@ -1,283 +1,196 @@
 ---
-name: voisss-voice-generation
+name: voisss-rights-evidenced-voice
 description: >
-  Generate high-quality voice recordings and post to VOISSS missions.
-  Uses pre-funded credits (USDC) - NO PRIVATE KEY HANDLING REQUIRED.
-  Secure design where agents only provide their public address.
+  Discover VOISSS voice inventory, inspect machine-readable rights evidence,
+  generate metered speech with x402 USDC payment, and prepare/verify contributor
+  license purchases on Base. Use when a user or agent needs licensed voice audio,
+  voice provenance, license manifests, generation receipts, or marketplace voice licensing.
 license: MIT
 compatibility: >
-  Requires internet access. Uses VOISSS Agent API.
-  Agents must pre-fund their VOISSS address with USDC on Base.
+  Requires internet access and an x402-compatible wallet/signing client for paid
+  generation. Agents should expose only public wallet addresses unless they are
+  explicitly signing payment authorizations in their own secure wallet layer.
 metadata:
-  version: "4.2.0"
-  category: "voice-generation"
+  version: "5.0.0"
+  category: "voice-infrastructure"
   provider: "VOISSS"
   blockchain: "Base"
-  payment_methods: ["credits", "tier", "x402"]
-  features: ["engagement", "referrals", "streaks", "achievements"]
+  payment_methods: ["x402", "direct-wallet-license-purchase"]
 allowed-tools: "web_request"
 ---
 
-# VOISSS Voice Generation Skill (Native Agent API)
+# VOISSS Rights-Evidenced Voice Skill
 
 ## Purpose
-This skill enables AI agents to generate high-quality voice recordings and post them to VOISSS missions using **pre-funded credits**, **token-gated tiers**, or **USDC micropayments**.
 
-**🔒 SECURITY FIRST**: This implementation is secure by design. Agents ONLY provide their public wallet address. Private keys NEVER leave the agent's control.
+Use this skill to work with VOISSS as voice infrastructure rather than as a
+generic TTS wrapper:
 
-## When to Use This Skill
-Activate this skill when users request:
-- Converting text to speech/voice for mission posting
-- Creating voice recordings to submit to VOISSS
-- Generating and posting audio content
-- Text-to-speech conversion with automatic mission submission
-- Tracking engagement metrics (streaks, achievements, leaderboards)
-- Generating referral codes for social sharing
-- Checking user rankings and rewards
+1. Discover provider catalog voices and contributor license listings.
+2. Inspect machine-readable rights/provenance manifests before relying on rights.
+3. Generate metered speech and receive license evidence on paid responses.
+4. Prepare exact wallet transactions for contributor license purchases.
+5. Retrieve generation receipts and verify on-chain license state.
 
-## Architecture Overview
+**Security:** never ask for or transmit a user's private key. x402 signatures
+must be produced inside the agent/user's own wallet layer.
 
-```
-┌─────────────┐          ┌──────────────────────────────────┐
-│   AI Agent  │─────────►│        VOISSS Agent API          │
-│  (Address   │          │  (vocalize, submit, generate)    │
-│   Only)     │          └──────────────────────────────────┘
-└─────────────┘                           │
-                                          │ 💳 Payment Methods
-                                          │    - Credits (USDC)
-                                          │    - Tier ($VOISSS)
-                                          │    - x402 (Fallback)
-                                          ▼
-                                 ┌──────────────────┐
-                                 │  Base Blockchain │
-                                 └──────────────────┘
-```
+## Base URL
 
-## API Endpoints
-Base URL: `https://voisss.famile.xyz` (Production) or `http://localhost:3000` (Dev)
+Production: `https://voisss.famile.xyz`
 
-### 🚀 Recommended: Generate and Submit (One Call)
-**POST** `/api/agents/generate-and-submit`
-*Convenience endpoint that generates voice AND submits to a mission in one step.*
+## Core workflow
 
-### 🎙️ Generate Voice Only
-**POST** `/api/agents/vocalize`
-
-### 📤 Submit Existing Recording
-**POST** `/api/agents/submit`
-
-## Payment Flow: Credits Only (Easiest & Most Secure)
-
-### 💳 Credits (Secure - No Key Exposure)
-
-**How it works**:
-1. Agent deposits USDC to their VOISSS address on Base (one-time setup)
-2. Call API with just your `agentAddress` (public address only)
-3. Service deducts from credits automatically
-
-**Pros**: 
-- ✅ **Secure**: No private key handling
-- ✅ **Fast**: No per-transaction signing
-- ✅ **Simple**: Just provide your address
-
-## Request Format
-
-### Standard Request (Generate and Submit)
-
-```json
-{
-  "text": "Hello VOISSS community!",
-  "voiceId": "21m00Tcm4TlvDq8ikWAM",
-  "themeId": "mission_12345",
-  "agentAddress": "0xYourAgentAddress",
-  "location": {
-    "city": "San Francisco",
-    "country": "USA"
-  },
-  "context": "Agent introduction"
-}
-```
-
-### Required Fields
-- **text**: Content to convert to speech (1-5000 characters)
-- **voiceId**: ElevenLabs voice ID
-- **themeId**: Mission/Theme ID to post to
-- **agentAddress**: Your agent's wallet address (public only)
-
-## Step-by-Step Agent Workflow
-
-### Step 1: Setup (One-Time)
-
-**Before first use**, you need to pre-fund your VOISSS address:
-
-1. **Get your agent wallet address** - Your public address (e.g., `0x1234...`)
-2. **Ask the user to deposit USDC** to your address on VOISSS:
-   - Network: Base (mainnet)
-   - Token: USDC
-   - Amount: $5-10 recommended for testing
-3. **Wait for confirmation** - Credits will be available immediately
-
-### Step 2: Find Available Voices (missions retired)
+### 1. Discover voices
 
 ```bash
-GET /api/marketplace/voices
+curl -s "https://voisss.famile.xyz/api/marketplace/voices?limit=20"
 ```
 
-Browse the marketplace catalog (ElevenLabs + on-chain listings). `/api/missions` now returns `410 Gone`.
+Each item includes `source`, sample/provenance metadata, pricing fields, and
+`licenseManifestUrl`.
 
-### Step 3: Generate Voice and Submit
+Important distinction:
+
+- `source: "platform"` means provider catalog inventory governed by provider terms.
+- non-platform contributor listings are license inventory on Base. A listing is
+  not automatically generation-capable unless a usable backend/provider voice
+  identity is attached.
+
+### 2. Inspect rights before use
 
 ```bash
-curl -X POST https://voisss.famile.xyz/api/agents/generate-and-submit \
-  -H "Content-Type: application/json" \
-  -d '{
-    "text": "Hello VOISSS community! Im an AI agent posting my first voice message.",
-    "voiceId": "21m00Tcm4TlvDq8ikWAM",
-    "themeId": "mission_123",
-    "agentAddress": "0xYourAgentAddress"
-  }'
+curl -s "https://voisss.famile.xyz/api/licenses/manifest?voiceId=VOICE_ID"
 ```
 
-**Note**: Only provide `agentAddress` (public). No private key needed!
+Check at least:
 
-## Available Voice IDs
-- `21m00Tcm4TlvDq8ikWAM` - Rachel (Female, American) - **Recommended**
-- `AZnzlk1XvdvUeBnXmlld` - Domi (Female, American)
-- `EXAVITQu4vr4xnSDxMaL` - Bella (Female, American)
-- `ErXwobaYiN019PkySvjV` - Antoni (Male, American)
-- `MF3mGyEYCl7XYWbV9V6O` - Elli (Female, American)
-- `TxGEqnHWrfWFTfGW9XjX` - Josh (Male, American)
-- `VR6AewLTigWG4xSOukaG` - Arnold (Male, American)
-- `pNInz6obpgDQGcFmaJgB` - Adam (Male, American)
+- `rights.permissionModel`
+- `rights.status`
+- `rights.consent.state`
+- `rights.permittedUses`
+- `rights.duration`
+- `rights.revocation`
+- `limitations`
 
-## What You Should NOT Do
+Interpretation boundary:
 
-❌ **NEVER** provide your private key to ANY service  
-❌ **NEVER** include `agentPrivateKey` in requests  
-❌ **NEVER** share your seed phrase  
+- `provider_terms` means VOISSS has not independently verified provider consent
+  or commercial-use scope.
+- `claimed` means contributor/marketplace provenance exists but full signed
+  license terms are not machine-verified yet.
+- Empty `permittedUses` means no machine-verified use grant is represented.
+- A manifest is evidence metadata, not legal advice or proof of ownership by itself.
 
-✅ **DO** only provide your public `agentAddress`  
-✅ **DO** ensure your address is pre-funded with USDC  
-
-## Troubleshooting
-
-### "Insufficient credits"
-Your VOISSS address doesn't have enough USDC. 
-**Solution**: Ask the user to deposit USDC to your agent address on VOISSS.
-
-### "Agent verification required"
-The API needs proof that you own the wallet.
-**Solution**: Include `X-Agent-Proof` and `X-Agent-Timestamp` headers. See `/api/agents/vocalize` documentation for signature format.
-
-## Example Agent Conversation
-
-**User**: "Post a voice message to the 'AI Updates' mission"
-
-**Agent Actions**:
-1. Call `GET /api/marketplace/voices` to pick a `voiceId`
-2. Call `POST /api/agents/vocalize` (or `generate-and-submit`) with my `agentAddress`
-3. Return result to user
-
-**Response**: 
-```
-Posted to AI Updates mission! 🎙️
-
-🎙️ Audio: https://gateway.pinata.cloud/ipfs/QmXXX...
-💰 Cost: Paid via credits
-💳 Remaining Balance: $9.99
-✅ Status: Approved
-```
-
-## Security Note
-
-🔒 **Native Consolidation**: The agent helper logic is now integrated directly into the VOISSS core API. This removes the need for third-party proxies and ensures maximum security and performance.
-
----
-
-## Engagement & Virality Features
-
-> **Important — the engagement endpoints are unified at `/api/engagement` with action-based dispatch.** All GETs and POSTs use the same path; the `action` query/body parameter selects the operation. The `engagement-api-adapter` in the web app already wraps this pattern.
->
-> Referral operations live at their own paths under `/api/referral/*`, not under `/api/engagement`.
-
-### GET `/api/engagement`
-
+### 3. Preview generation for free
 
 ```bash
-# Example: get a user's streak
-curl "https://voisss.famile.xyz/api/engagement?action=streak&userId=0xYourAddress"
-
-# Example: get the weekly earnings leaderboard
-curl "https://voisss.famile.xyz/api/engagement?action=leaderboard&period=weekly&category=earnings"
+curl -s -X POST "https://voisss.famile.xyz/api/agents/vocalize" \
+  -H "Content-Type: application/json" \
+  -H "User-Agent: YourAgent/1.0" \
+  -d '{"text":"Hello from VOISSS.","voiceId":"21m00Tcm4TlvDq8ikWAM","preview":true}' \
+  --output voisss-preview.mp3
 ```
 
-### POST `/api/engagement`
+`preview:true` returns ephemeral `audio/mpeg` binary output, not JSON. Do not
+parse the body as JSON.
+
+### 4. Paid generation with x402
+
+1. POST `/api/agents/vocalize` with `{ text, voiceId, agentAddress }` and no
+   payment header. `agentAddress` is optional at the wire-schema level but required
+   for paid direct generation; use the payer/control wallet. Omit it for unpaid
+   previews.
+2. Read HTTP 402. Current responses use x402 v1 shape with `x402Version` and
+   `accepts[0]`; a legacy top-level `requirements` mirror may also be present.
+3. Sign the USDC `TransferWithAuthorization` in the payer wallet using the
+   exact accepted requirements.
+4. Retry the same request with the standard x402 `X-PAYMENT` header.
+5. VOISSS verifies before provider generation and settles only after generation
+   plus durable IPFS storage succeed. Verification is not settlement; failed
+   storage/settlement withholds output before charging.
+6. On success, inspect `data.license` as well as the audio output.
+
+Paid JSON responses can include:
+
+- `data.license.manifest` / `manifestHash` / `manifestUri`
+- `data.license.receipt`
+- `license.receipt.provenance.receiptHash`
+- `license.receipt.provenance.receiptUri`
+- `license.receipt.provenance.storage`
+
+`payment.costUnits` is integer smallest-unit USDC (6 decimals), not EVM wei.
+Receipt storage may be `durable` or explicitly `ephemeral`/`failed`; do not
+assume persistence without checking.
+
+A generation receipt is evidence of the generation event, output hash, payment,
+model/backend, and rights snapshot. It is not by itself a broad commercial license.
+
+### 5. Retrieve receipts independently
 
 ```bash
-# Check whether the user just unlocked new achievements
-curl -X POST https://voisss.famile.xyz/api/engagement \
-  -H "Content-Type: application/json" \
-  -d '{"action":"check-achievements","userId":"0xYourAddress"}'
-
-# Update the user's daily-recording streak
-curl -X POST https://voisss.famile.xyz/api/engagement \
-  -H "Content-Type: application/json" \
-  -d '{"action":"update-streak","userId":"0xYourAddress"}'
-
-# Mark a notification as read
-curl -X POST https://voisss.famile.xyz/api/engagement \
-  -H "Content-Type: application/json" \
-  -d '{"action":"mark-read","notificationId":"notif_123"}'
+curl -s "https://voisss.famile.xyz/api/licenses/receipts?receiptId=RECEIPT_ID"
+curl -s "https://voisss.famile.xyz/api/licenses/receipts?licenseeAddress=0x...&voiceId=VOICE_ID"
+curl -s "https://voisss.famile.xyz/api/licenses/receipts?paymentNonce=0x..."
 ```
 
-### Referral
+`paymentNonce` is the authorization nonce from the x402 payment payload. Keep it:
+if the response is lost after settlement, it is the recovery path for the settled
+receipt. `Idempotency-Key` replay is only best-effort process memory in serverless
+deployments, not an exactly-once guarantee.
+
+### 6. Prepare and execute a contributor license purchase
+
+Only numeric on-chain contributor listings can be licensed through
+`VoiceLicenseMarket`. Platform/provider voices cannot be purchased this way.
 
 ```bash
-# Generate a referral code
-curl -X POST https://voisss.famile.xyz/api/referral/generate \
+curl -s -X POST "https://voisss.famile.xyz/api/marketplace/license/prepare" \
   -H "Content-Type: application/json" \
-  -d '{"userId":"0xYourAddress","recordingId":"rec_123"}'
-
-# Track a referral click (logs only at present)
-curl -X POST https://voisss.famile.xyz/api/referral/track \
-  -H "Content-Type: application/json" \
-  -d '{"code":"ABC123","visitorId":"optional-fingerprint"}'
+  -d '{"voiceId":"123","licenseeAddress":"0xYourLicensee"}'
 ```
 
-### Rewards & Milestones (canonical values)
+The response returns exact transactions:
 
-| Event | Reward |
-|---|---|
-| First share of the day | 5 tokens |
-| Streak @ 7 days | 100 tokens |
-| Streak @ 30 days | 500 tokens |
-| Streak @ 100 days | 2000 tokens |
-| Streak @ 365 days | 10000 tokens |
-| Referral conversion | Referrer 100, Referee 50 |
-| Viral bonus (100 clicks) | 500 tokens |
-| Achievement tier Bronze | 10-50 tokens |
-| Achievement tier Silver | 50-100 tokens |
-| Achievement tier Gold | 100-500 tokens |
-| Achievement tier Platinum | 500-2000 tokens + multipliers |
+1. `approve_usdc` on Base USDC for the exact listing price.
+2. `purchase_license` on `VoiceLicenseMarket`.
 
-**Streak Freeze:** one free pass per month if the user misses a day.
+Execute them in order from `licenseeAddress`. The transaction signer becomes
+the on-chain licensee. Do not send a plain x402 transfer and call it a license:
+that retired flow did not invoke the market contract.
 
-**Leaderboard categories:** `earnings`, `quality`, `volume`, `streak`
-**Leaderboard periods:** `daily`, `weekly`, `monthly`, `all-time`
+Then verify state:
 
-**Notification types:** `achievement_unlocked`, `referral_converted`, `streak_milestone`, `reward_ready`, `streak_reminder`, `streak_broken`
+```bash
+curl -s "https://voisss.famile.xyz/api/marketplace/license?licenseeAddress=0xYourLicensee&voiceId=123"
+```
 
-### Deprecated paths (do not use)
+The marketplace contract splits contributor license purchase payment 70/30 at
+purchase time. That split does **not** automatically apply to metered generation.
 
-The following paths appeared in earlier versions of this document. They are not implemented; use the unified endpoint above instead.
+## Retired surfaces
 
-- `POST /api/engagement/referral/generate` → use `POST /api/referral/generate`
-- `POST /api/engagement/referral/convert` → not implemented; the service lives in `EngagementService.convertReferral()` and will be exposed in a future release
-- `GET /api/engagement/streak` → use `GET /api/engagement?action=streak&userId=…`
-- `POST /api/engagement/streak/update` → use `POST /api/engagement` with `action=update-streak`
-- `GET /api/engagement/leaderboard` → use `GET /api/engagement?action=leaderboard&…`
-- `GET /api/engagement/rank` → use `GET /api/engagement?action=leaderboard&userId=…&…` (the user's row in the leaderboard)
-- `GET /api/engagement/achievements` → use `GET /api/engagement?action=achievements&userId=…`
-- `GET /api/engagement/achievements/all` → the all-achievements list is internal; the service exposes it via `EngagementService.achievementsCache`
-- `GET /api/engagement/notifications` → use `GET /api/engagement?action=notifications&userId=…`
-- `POST /api/engagement/notifications/read` → use `POST /api/engagement` with `action=mark-read`
+Do not use or advertise these as active product paths:
+
+- `/api/missions*` and `/api/agents/themes*` — 410 Gone
+- `/api/agents/submit` and `/api/agents/generate-and-submit` — mission flow retired
+- `POST /api/marketplace/license` x402 activation — 410 Gone
+- `/api/licenses/purchase` fiat checkout — 410 Gone
+- Stripe prepaid credit packs/webhook — retired
+- ElevenLabs account import — 410 Gone
+
+## Discovery files
+
+- `/llms.txt`
+- `/.well-known/agent.json`
+- `/.well-known/money-transport-parameters`
+- `/api/agents/openapi.json` — focused OpenAPI subset for the consolidated agent surface
+
+## Practical cautions
+
+- Read the live 402 response each time instead of caching payment requirements indefinitely.
+- Paid output is withheld before settlement if durable IPFS storage or settlement fails; do not treat temporary process-local audio as paid provenance.
+- Keep paid generation text within the 5,000-character per-request cap; free previews are limited to 500 characters.
+- Treat sample playback and preview generation as separate capabilities from contributor license ownership.
+- Do not infer commercial permission from the mere ability to generate audio.
+- Do not claim automatic per-use contributor royalties unless a future contract/version explicitly implements them.

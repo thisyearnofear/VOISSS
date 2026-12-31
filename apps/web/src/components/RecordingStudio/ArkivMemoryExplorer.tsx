@@ -36,6 +36,11 @@ interface ArkivMemoryExplorerProps {
 
 function StatusBadge({ status }: { status: string }) {
   const config: Record<string, { color: string; icon: React.ReactNode }> = {
+    "human-like": {
+      color: "text-emerald-400 bg-emerald-500/10 border-emerald-500/20",
+      icon: <CheckCircle2 className="w-3 h-3" />,
+    },
+    // Legacy archived artifacts used the over-strong verified-human label.
     "verified-human": {
       color: "text-emerald-400 bg-emerald-500/10 border-emerald-500/20",
       icon: <CheckCircle2 className="w-3 h-3" />,
@@ -55,7 +60,7 @@ function StatusBadge({ status }: { status: string }) {
       className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-bold uppercase tracking-wider ${current.color}`}
     >
       {current.icon}
-      {status.replace(/-/g, " ")}
+      {status === "human-like" || status === "verified-human" ? "human-likeness signal" : status.replace(/-/g, " ")}
     </span>
   );
 }
@@ -92,7 +97,7 @@ function MemoryCard({
                 <Brain className="w-4 h-4 text-purple-400" />
               </div>
               <h4 className="text-white font-bold text-sm truncate">
-                {payload.title || "Untitled Memory"}
+                {payload.title || "Untitled evidence artifact"}
               </h4>
             </div>
             <div className="flex items-center gap-3 text-[10px] text-gray-500">
@@ -195,13 +200,13 @@ function MemoryCard({
                 </div>
               )}
 
-              {/* Humanity Certificate */}
+              {/* Human-likeness assessment */}
               {certificate && (
                 <div className="bg-emerald-950/20 p-4 rounded-xl border border-emerald-500/10">
                   <div className="flex items-center gap-2 mb-3">
                     <Shield className="w-4 h-4 text-emerald-400" />
                     <h5 className="text-[10px] font-black uppercase tracking-widest text-emerald-300">
-                      Humanity Certificate
+                      Human-likeness assessment
                     </h5>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -230,6 +235,9 @@ function MemoryCard({
                       </p>
                     </div>
                   </div>
+                  <p className="mt-3 text-xs leading-relaxed text-emerald-100/60">
+                    Automated signal only — it does not verify identity, consent, ownership, or licensing rights.
+                  </p>
                   {certificate.payload.humanSignals &&
                     certificate.payload.humanSignals.length > 0 && (
                       <div className="mt-3 pt-3 border-t border-emerald-500/10">
@@ -355,7 +363,7 @@ export default function ArkivMemoryExplorer({
           </div>
           <div>
             <h3 className="text-lg font-bold text-white tracking-tight">
-              AI Memory Archive
+              Evidence archive
             </h3>
             <p className="text-xs text-gray-500 font-medium">
               Decentralized voice insights on Arkiv Braga Testnet

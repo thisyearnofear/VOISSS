@@ -8,10 +8,11 @@ import {
 } from "lucide-react";
 
 interface ReferenceSample {
-  hash: string;
-  url: string;
+  index: number;
   filename: string;
-  size?: number;
+  mimeType: string;
+  sizeBytes: number;
+  sha256: string;
 }
 
 interface ContributorClonePanelProps {
@@ -28,6 +29,8 @@ interface CloneResult {
   contributor: string;
   requiresVerification: boolean;
   referenceSamples: ReferenceSample[];
+  referenceEvidenceSha256: string;
+  referenceEvidenceNote?: string;
 }
 
 function formatDuration(seconds: number) {
@@ -107,7 +110,7 @@ export default function ContributorClonePanel({
 
       setResult(payload.data);
       onToastType("success");
-      onToastMessage("Voice clone created and reference sample archived.");
+      onToastMessage("Voice clone created with private hash evidence.");
     } catch (error) {
       console.error("Contributor voice clone failed:", error);
       onToastType("error");
@@ -129,7 +132,7 @@ export default function ContributorClonePanel({
           <div className="min-w-0">
             <h4 className="text-white font-bold text-lg">Contributor Clone</h4>
             <p className="text-gray-400 text-xs">
-              IPFS archived reference sample + ElevenLabs voice ID
+              Experimental provider clone evidence — not automatically licensed inventory
             </p>
           </div>
         </div>
@@ -206,8 +209,7 @@ export default function ContributorClonePanel({
             className="mt-1 w-4 h-4 rounded border-gray-600 text-emerald-500 focus:ring-emerald-500 focus:ring-offset-gray-900"
           />
           <span className="text-sm text-gray-300 leading-relaxed">
-            I own or control this voice and consent to creating a clone for VOISSS
-            licensing workflows.
+            I own or control this voice and consent to sending this recording to the cloning provider to create a provider clone. VOISSS retains SHA-256 evidence hashes rather than publishing the raw reference audio to public IPFS. I understand this clone ID is not a complete license or marketplace listing by itself.
           </span>
         </label>
 
@@ -239,25 +241,32 @@ export default function ContributorClonePanel({
         <div className="p-4 bg-emerald-950/20 border border-emerald-500/20 rounded-xl space-y-3">
           <div className="flex items-center gap-2 text-emerald-300 font-semibold">
             <CheckCircle2 className="w-4 h-4" />
-            Clone Ready
+            Clone Created — Not Yet a License
           </div>
+          <p className="text-xs leading-relaxed text-amber-200/80">
+            Save this provider voice ID and evidence hash as provenance evidence. You can use it only in your authenticated transformation workflow; it is not automatically attached to a marketplace listing, public generation permissions, or contributor license terms yet.
+          </p>
           <div className="text-xs text-gray-400 space-y-1">
             <div>
               <span className="text-gray-500">Voice ID:</span>{" "}
               <span className="text-gray-200 break-all">{result.voiceId}</span>
             </div>
+            <div className="break-all">
+              <span className="text-gray-500">Evidence hash:</span>{" "}
+              <span className="text-emerald-200">{result.referenceEvidenceSha256}</span>
+            </div>
             {result.referenceSamples.map((sample) => (
-              <a
-                key={sample.hash}
-                href={sample.url}
-                target="_blank"
-                rel="noreferrer"
-                className="flex items-center gap-2 text-emerald-300 hover:text-emerald-200 break-all"
+              <div
+                key={`${sample.index}-${sample.sha256}`}
+                className="flex items-center gap-2 text-emerald-300 break-all"
               >
                 <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                {sample.hash}
-              </a>
+                <span>{sample.sha256}</span>
+              </div>
             ))}
+            <div className="text-gray-500">
+              Hashes are evidence commitments only; raw reference audio is not publicly pinned by VOISSS.
+            </div>
           </div>
         </div>
       )}

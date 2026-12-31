@@ -21,19 +21,12 @@ import {
   formatUSDC,
   AgentCreditAccount,
   PaymentPreference,
-  getPartnerTier,
 } from './types';
 import { getX402Client, X402PaymentPayload, X402PaymentRequirements } from './x402Client';
-// Lazy — only loaded when dynamic_first is actually used, so builds without
-// @dynamic-labs-wallet/* still succeed.
-let dynamicModule: typeof import('./DynamicWalletService') | null = null;
-async function getDynamicService() {
-  if (!dynamicModule) dynamicModule = await import('./DynamicWalletService');
-  return dynamicModule;
-}
 import { TokenTier } from '../../config/tokenAccess';
 import { getTokenAccessService } from '../token/TokenAccessService';
-import { RedisUsageTracker, InMemoryUsageTracker, getTracker } from './RedisUsageTracker';
+import { RedisUsageTracker, InMemoryUsageTracker, getTracker, getFallbackTracker } from './RedisUsageTracker';
+import { getAddress } from 'viem';
 
 // ============================================================================
 // TIER-SERVICE MAPPING
@@ -111,7 +104,12 @@ const TIER_DAILY_LIMITS: Record<TokenTier, Record<ServiceType, number>> = {
 async function getUsage(address: string, service: string): Promise<number> {
   const t = getTracker();
   if (t instanceof RedisUsageTracker) {
-    return t.getUsage(address, service);
+    try {
+      return await t.getUsage(address, service);
+    } catch (error) {
+      console.warn('[PaymentRouter] Redis usage read failed; using in-memory fallback:', error);
+      return getFallbackTracker().getUsage(address, service);
+    }
   }
   return (t as InMemoryUsageTracker).getUsage(address, service);
 }
@@ -119,10 +117,17 @@ async function getUsage(address: string, service: string): Promise<number> {
 async function recordUsage(address: string, service: string, amount: number): Promise<void> {
   const t = getTracker();
   if (t instanceof RedisUsageTracker) {
-    await t.recordUsage(address, service, amount);
-  } else {
-    (t as InMemoryUsageTracker).recordUsage(address, service, amount);
+    try {
+      await t.recordUsage(address, service, amount);
+      return;
+    } catch (error) {
+      // Usage accounting is bookkeeping, not the paid-output correctness
+      // boundary. Once settlement succeeds this must never throw into the
+      // response path; retain best-effort local usage instead.
+      console.warn('[PaymentRouter] Redis usage write failed; using in-memory fallback:', error);
+    }
   }
+  getFallbackTracker().recordUsage(address, service, amount);
 }
 
 // ============================================================================
@@ -193,12 +198,59 @@ export function setActiveCreditStore(store: ICreditAccountStore): void {
 }
 
 // ============================================================================
+// EXACT X402 PAYLOAD VALIDATION
+// ============================================================================
+
+/**
+ * Cheap local invariants checked before paying for provider generation or
+ * even calling the facilitator. The facilitator remains the authoritative
+ * signature/chain validator; these checks exist so malformed or wrong-price
+ * payloads cannot waste paid upstream work if verification behavior changes.
+ */
+function validateExactX402Payment(
+  userAddress: string,
+  payment: X402PaymentPayload,
+  requirements: X402PaymentRequirements
+): string | null {
+  if (requirements.scheme !== 'exact') {
+    return 'Only x402 exact payments are supported';
+  }
+  if (payment.from.toLowerCase() !== userAddress.toLowerCase()) {
+    return 'x402 payment sender must match the control wallet';
+  }
+  if (payment.to.toLowerCase() !== requirements.payTo.toLowerCase()) {
+    return 'x402 payment recipient does not match the required payTo address';
+  }
+  if (payment.value !== requirements.maxAmountRequired) {
+    return 'x402 payment amount does not exactly match the required amount';
+  }
+  if (payment.scheme !== undefined && payment.scheme !== requirements.scheme) {
+    return 'x402 payment scheme does not match the required exact scheme';
+  }
+  if (payment.network !== undefined && payment.network !== requirements.network) {
+    return 'x402 payment network does not match the required network';
+  }
+  return null;
+}
+
+// ============================================================================
 // PAYMENT ROUTER CLASS
 // ============================================================================
 
 export interface PaymentRouterConfig {
   preference: PaymentPreference;
   x402PayTo: string;
+  /**
+   * Prepaid credits are opt-in because the built-in store is process-memory.
+   * Production deployments must leave this false until a durable ledger is wired.
+   */
+  creditsEnabled?: boolean;
+  /**
+   * Legacy token-tier pricing/access is opt-in. Focused production traffic
+   * should leave this disabled so credits/dev mode does not silently re-enable
+   * retired token discounts or token-covered free usage.
+   */
+  tokenTierPricingEnabled?: boolean;
 }
 
 export class PaymentRouter {
@@ -215,8 +267,7 @@ export class PaymentRouter {
       console.warn('[PaymentRouter] Set X402_PAY_TO_ADDRESS environment variable.');
     } else {
       try {
-        // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const checksummed = require('viem').getAddress(config.x402PayTo);
+        const checksummed = getAddress(config.x402PayTo);
         console.log('[PaymentRouter] Initialized with x402PayTo:', checksummed);
       } catch (e) {
         console.error('[PaymentRouter] Invalid x402PayTo address:', config.x402PayTo);
@@ -234,25 +285,22 @@ export class PaymentRouter {
     service: ServiceType,
     quantity: number
   ): Promise<PaymentQuote> {
-    const tier = await this.getUserTier(userAddress);
-    const { baseCost, discountedCost, discountPercent } = calculateServiceCost(service, quantity, tier, userAddress);
+    const { tier, baseCost, discountedCost, discountPercent } = await this.calculatePrice(userAddress, service, quantity);
     const config = await this.getServiceCostConfig(service);
 
     const availableMethods: PaymentMethod[] = [];
 
-    const credits = await this.getAvailableCredits(userAddress);
-    if (credits >= discountedCost) availableMethods.push('credits');
+    const creditsEnabled = this.config.creditsEnabled === true;
+    const credits = creditsEnabled ? await this.getAvailableCredits(userAddress) : 0n;
+    const alternativeRailsEnabled = this.config.preference !== 'x402_only';
+    if (alternativeRailsEnabled && creditsEnabled && credits >= discountedCost) {
+      availableMethods.push('credits');
+    }
 
-    const tierCovers = await this.tierCoversService(tier, service, userAddress, quantity);
-    if (tierCovers || discountedCost === 0n) availableMethods.push('tier');
-
-    // Dynamic server wallet — advertise as available when credentials exist.
-    // Null-safe: if the package is not installed, treat as unavailable.
-    try {
-      const dyn = await getDynamicService();
-      if (dyn.isDynamicConfigured()) availableMethods.push('dynamic');
-    } catch {
-      // package not installed or env not set — skip
+    const tierPricingEnabled = this.config.tokenTierPricingEnabled === true;
+    const tierCovers = tierPricingEnabled && await this.tierCoversService(tier, service, userAddress, quantity);
+    if (alternativeRailsEnabled && tierPricingEnabled && (tierCovers || discountedCost === 0n)) {
+      availableMethods.push('tier');
     }
 
     availableMethods.push('x402');
@@ -290,20 +338,6 @@ export class PaymentRouter {
     const cost = quote.estimatedCost;
 
     switch (quote.recommendedMethod) {
-      case 'dynamic':
-        // Dynamic requires explicit signing via processDynamicPayment() —
-        // we can't silently debit without a typed-data signature. Surface as
-        // a structured 402 so the caller can call the dedicated endpoint or
-        // include X-DYNAMIC-WALLET + X-PAYMENT. Fall back to x402 flow.
-        return {
-          success: false,
-          method: 'none',
-          baseCost: quote.baseCost,
-          cost,
-          discountApplied: quote.discountPercent / 100,
-          error: 'dynamic wallet payment requires server-side signing',
-          fallbackAvailable: true,
-        };
       case 'credits':
         return this.processCreditPayment(userAddress, quote.baseCost, cost, quote.discountPercent);
       case 'tier':
@@ -330,140 +364,30 @@ export class PaymentRouter {
   }
 
   /**
-   * Dynamic server-wallet x402 flow — agent decides and the server signs.
-   * This is the Runtime "Best Agentic Wallet" path: the agent (our backend
-   * acting for the user) creates/uses a server wallet, signs the EIP-712
-   * TransferWithAuthorization, and verifies via the facilitator.
-   *
-   * Requirements and typedData are produced by X402Client.createRequirements
-   * + createTypedData so the signature is identical to client-side x402.
+   * Verify an x402 authorization without settling it. Resource generation uses
+   * this before doing paid work, then calls settleX402Payment immediately
+   * before exposing the output.
    */
-  async processDynamicPayment(
-    userAddress: string,
-    service: ServiceType,
-    quantity: number,
-    requirements: X402PaymentRequirements,
-    typedDataOverride?: unknown
-  ): Promise<PaymentResult> {
-    const tier = await this.getUserTier(userAddress);
-    const { baseCost, discountedCost, discountPercent } = calculateServiceCost(service, quantity, tier, userAddress);
-
-    console.log('[PaymentRouter] Processing dynamic wallet payment:', {
-      userAddress,
-      service,
-      quantity,
-      discountedCost: discountedCost.toString(),
-    });
-
-    // Lazily load Dynamic service — may be absent in dev/CI without native addon
-    let dynamicService: import('./DynamicWalletService').DynamicWalletService;
-    try {
-      const mod = await getDynamicService();
-      dynamicService = mod.getDynamicWalletService();
-    } catch (e) {
-      console.warn('[PaymentRouter] Dynamic SDK not available:', (e as Error).message);
-      return {
-        success: false,
-        method: 'dynamic',
-        baseCost,
-        cost: discountedCost,
-        discountApplied: discountPercent / 100,
-        error: 'Dynamic SDK not installed — add @dynamic-labs-wallet/node-evm or set DYNAMIC_WALLET_PRIVATE_KEY for EOA fallback',
-      };
-    }
-
-    if (!dynamicService.isConfigured()) {
-      return {
-        success: false,
-        method: 'dynamic',
-        baseCost,
-        cost: discountedCost,
-        discountApplied: discountPercent / 100,
-        error: 'Dynamic wallet not configured — set DYNAMIC_API_TOKEN + DYNAMIC_ENVIRONMENT_ID (MPC) or DYNAMIC_WALLET_PRIVATE_KEY (EOA fallback)',
-      };
-    }
-
-    // Resolve the signer address first so the typedData `from` is correct.
-    // This ensures the EIP-712 payload the facilitator verifies was signed by
-    // the same `from` that appears in X-PAYMENT.
-    let signerAddress: `0x${string}` | null = null;
-    try {
-      const existing = dynamicService.getWallet(userAddress) ?? await dynamicService.getOrCreateWallet(userAddress);
-      signerAddress = (existing as unknown as { accountAddress?: `0x${string}` } | null)?.accountAddress ?? null;
-    } catch { signerAddress = null; }
-    const fromAddr = signerAddress ?? requirements.payTo; // fallback keeps flow alive for error path below
-    const typedData: unknown = typedDataOverride ?? this.x402Client.createTypedData(
-      fromAddr,
-      requirements.payTo,
-      requirements.maxAmountRequired,
-      Math.floor(Date.now() / 1000),
-      Math.floor(Date.now() / 1000) + requirements.maxTimeoutSeconds,
-      (this.x402Client as unknown as { generateNonce: () => string }).generateNonce()
-    );
-
-    // Normalize domain for the actual wallet chain — createTypedData already sets Base 8453
-    const signing = await dynamicService.signX402Authorization({
-      agentAddress: userAddress,
-      typedData: typedData as { domain: unknown; types: unknown; primaryType: string; message: Record<string, unknown> },
-    });
-
-    // Build the X-PAYMENT payload from the signature + typedData message so the
-    // facilitator can verify. The `from` must be the wallet that signed.
-    const message = (typedData as { message: Record<string, unknown> }).message ?? {};
-    const payment: X402PaymentPayload = {
-      signature: signing.signature!,
-      from: signing.address,
-      to: requirements.payTo,
-      value: requirements.maxAmountRequired,
-      validAfter: String(message.validAfter ?? '0'),
-      validBefore: String(message.validBefore ?? String(Math.floor(Date.now() / 1000) + requirements.maxTimeoutSeconds)),
-      nonce: String(message.nonce ?? (this.x402Client as unknown as { generateNonce: () => string }).generateNonce()),
-    };
-
-    const verification = await this.x402Client.verifyPayment(payment, requirements);
-    if (!verification.success) {
-      console.error('[PaymentRouter] dynamic wallet payment verification failed:', verification.error);
-      return {
-        success: false,
-        method: 'dynamic',
-        baseCost,
-        cost: discountedCost,
-        discountApplied: discountPercent / 100,
-        error: verification.error || 'Dynamic wallet payment verification failed',
-      };
-    }
-
-    console.log('[PaymentRouter] dynamic wallet payment verified:', { txHash: verification.txHash, method: signing.method });
-    await recordUsage(userAddress, service, quantity);
-
-    return {
-      success: true,
-      method: 'dynamic',
-      txHash: verification.txHash,
-      baseCost,
-      cost: discountedCost,
-      discountApplied: discountPercent / 100,
-    };
-  }
-
-  async processX402Payment(
+  async verifyX402Payment(
     userAddress: string,
     service: ServiceType,
     quantity: number,
     payment: X402PaymentPayload,
     requirements: X402PaymentRequirements
   ): Promise<PaymentResult> {
-    const tier = await this.getUserTier(userAddress);
-    const { baseCost, discountedCost, discountPercent } = calculateServiceCost(service, quantity, tier, userAddress);
+    const { baseCost, discountedCost, discountPercent } = await this.calculatePrice(userAddress, service, quantity);
 
-    console.log('[PaymentRouter] Processing x402 payment:', {
-      userAddress,
-      service,
-      quantity,
-      baseCost: baseCost.toString(),
-      discountedCost: discountedCost.toString(),
-      discountPercent,
-    });
+    const localValidationError = validateExactX402Payment(userAddress, payment, requirements);
+    if (localValidationError) {
+      return {
+        success: false,
+        method: 'x402',
+        baseCost,
+        cost: discountedCost,
+        discountApplied: discountPercent / 100,
+        error: localValidationError,
+      };
+    }
 
     const verification = await this.x402Client.verifyPayment(payment, requirements);
 
@@ -479,25 +403,95 @@ export class PaymentRouter {
       };
     }
 
-    console.log('[PaymentRouter] x402 payment verified successfully:', {
-      txHash: verification.txHash,
-    });
-
-    await recordUsage(userAddress, service, quantity);
-
     return {
       success: true,
       method: 'x402',
-      txHash: verification.txHash,
       baseCost,
       cost: discountedCost,
       discountApplied: discountPercent / 100,
     };
   }
 
+  /**
+   * Settle a previously verified x402 payment. This is the point at which USDC
+   * is actually transferred and the authorization nonce is consumed.
+   */
+  async settleX402Payment(
+    userAddress: string,
+    service: ServiceType,
+    quantity: number,
+    payment: X402PaymentPayload,
+    requirements: X402PaymentRequirements
+  ): Promise<PaymentResult> {
+    const { baseCost, discountedCost, discountPercent } = await this.calculatePrice(userAddress, service, quantity);
+    const settlement = await this.x402Client.settlePayment(payment, requirements);
+
+    if (!settlement.success) {
+      console.error('[PaymentRouter] x402 payment settlement failed:', settlement.error);
+      return {
+        success: false,
+        method: 'x402',
+        baseCost,
+        cost: discountedCost,
+        discountApplied: discountPercent / 100,
+        error: settlement.error || 'Payment settlement failed',
+      };
+    }
+
+    await recordUsage(userAddress, service, quantity);
+
+    return {
+      success: true,
+      method: 'x402',
+      txHash: settlement.txHash,
+      baseCost,
+      cost: discountedCost,
+      discountApplied: discountPercent / 100,
+    };
+  }
+
+  /**
+   * Compatibility helper for callers that do not perform work between verify
+   * and settle. vocalize uses the split methods above so failed generation is
+   * not charged merely because an authorization verified.
+   */
+  async processX402Payment(
+    userAddress: string,
+    service: ServiceType,
+    quantity: number,
+    payment: X402PaymentPayload,
+    requirements: X402PaymentRequirements
+  ): Promise<PaymentResult> {
+    const verification = await this.verifyX402Payment(userAddress, service, quantity, payment, requirements);
+    if (!verification.success) return verification;
+    return this.settleX402Payment(userAddress, service, quantity, payment, requirements);
+  }
+
   // ========================================================================
   // PRIVATE METHODS
   // ========================================================================
+
+  /**
+   * Canonical metered price. x402-only traffic uses the public per-character
+   * rate with no token-tier or hidden-address discount. Legacy tier pricing is
+   * evaluated only for explicitly enabled compatibility rails.
+   */
+  private async calculatePrice(
+    userAddress: string,
+    service: ServiceType,
+    quantity: number
+  ): Promise<{ tier: TokenTier; baseCost: bigint; discountedCost: bigint; discountPercent: number }> {
+    if (this.config.preference === 'x402_only' || this.config.tokenTierPricingEnabled !== true) {
+      const flat = calculateServiceCost(service, quantity, 'none');
+      return { tier: 'none', ...flat };
+    }
+
+    const tier = await this.getUserTier(userAddress);
+    return {
+      tier,
+      ...calculateServiceCost(service, quantity, tier, userAddress),
+    };
+  }
 
   private async getAvailableCredits(address: string): Promise<bigint> {
     const account = await activeCreditStore.getAccount(address);
@@ -542,26 +536,18 @@ export class PaymentRouter {
     if (cost === 0n && available.includes('tier')) return 'tier';
 
     switch (preference) {
-      case 'dynamic_first':
-        if (available.includes('dynamic')) return 'dynamic';
-        if (available.includes('credits')) return 'credits';
-        if (available.includes('tier')) return 'tier';
-        return 'x402';
       case 'credits_first':
         if (available.includes('credits')) return 'credits';
-        if (available.includes('dynamic')) return 'dynamic';
         if (available.includes('tier')) return 'tier';
         return 'x402';
       case 'tier_if_available':
         if (available.includes('tier')) return 'tier';
-        if (available.includes('dynamic')) return 'dynamic';
         if (available.includes('credits')) return 'credits';
         return 'x402';
       case 'x402_only':
         return 'x402';
       default:
         if (available.includes('credits')) return 'credits';
-        if (available.includes('dynamic')) return 'dynamic';
         if (available.includes('tier')) return 'tier';
         return 'x402';
     }
@@ -573,6 +559,18 @@ export class PaymentRouter {
     discountedCost: bigint,
     discountPercent: number
   ): Promise<PaymentResult> {
+    if (this.config.creditsEnabled !== true) {
+      return {
+        success: false,
+        method: 'credits',
+        baseCost,
+        cost: discountedCost,
+        discountApplied: discountPercent / 100,
+        error: 'Prepaid credits are disabled until backed by a durable ledger',
+        fallbackAvailable: true,
+      };
+    }
+
     const success = await activeCreditStore.deductCredits(address, discountedCost);
 
     if (!success) {
@@ -622,6 +620,9 @@ export class PaymentRouter {
   // ========================================================================
 
   async depositCredits(address: string, amount: bigint): Promise<void> {
+    if (this.config.creditsEnabled !== true) {
+      throw new Error('Prepaid credits are disabled until backed by a durable ledger');
+    }
     let account = await activeCreditStore.getAccount(address);
     if (!account) account = await activeCreditStore.createAccount(address);
     await activeCreditStore.addCredits(address, amount);
@@ -641,8 +642,9 @@ let paymentRouter: PaymentRouter | null = null;
 export function getPaymentRouter(config?: PaymentRouterConfig): PaymentRouter {
   if (!paymentRouter) {
     paymentRouter = new PaymentRouter(config ?? {
-      preference: 'credits_first',
+      preference: 'x402_only',
       x402PayTo: process.env.X402_PAY_TO_ADDRESS ?? '',
+      creditsEnabled: false,
     });
   }
   return paymentRouter;

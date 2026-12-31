@@ -6,8 +6,6 @@ import { base } from "viem/chains";
 import { useBaseAccount } from "../hooks/useBaseAccount";
 import { useBase } from "../contexts/BaseContext";
 import { buildSignInMessage } from "@/lib/auth";
-import { PLATFORM_CONFIG, meetsCreatorRequirements } from "@voisss/shared/config/platform";
-import { convertReferralOnSignIn } from "../utils/referral-handler";
 
 interface AuthContextType {
   isAuthenticated: boolean;
@@ -46,10 +44,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isCheckingSession, setIsCheckingSession] = useState(true);
   const [sessionAddress, setSessionAddress] = useState<string | null>(null);
 
-  const [creatorBalance, setCreatorBalance] = useState<bigint | null>(null);
-  const [isCheckingEligibility, setIsCheckingEligibility] = useState(false);
-  const [eligibilityError, setEligibilityError] = useState<string | null>(null);
-
   const combinedAddress = (wagmiAddress as string | undefined) || universalAddress || sessionAddress || null;
   const combinedIsConnected = wagmiConnected || baseIsConnected;
 
@@ -82,33 +76,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [combinedIsConnected, isCheckingSession, isAuthenticated, isAuthenticating, sessionAddress, combinedAddress]);
 
-  const refreshCreatorStatus = useCallback(async () => {
-    const addressToCheck = combinedAddress;
-    if (!addressToCheck) { setCreatorBalance(null); return; }
-    setIsCheckingEligibility(true);
-    setEligibilityError(null);
-    try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 15000);
-      const response = await fetch("/api/user/token-balance", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ address: addressToCheck, tokenAddress: PLATFORM_CONFIG.papajamsToken.address }),
-        signal: controller.signal,
-      });
-      clearTimeout(timeoutId);
-      if (!response.ok) throw new Error("Failed to fetch token balance");
-      const data = await response.json();
-      setCreatorBalance(BigInt(data.balance || 0));
-    } catch (err) {
-      if (err instanceof Error && err.name === "AbortError") setEligibilityError("Balance check timed out");
-      else setEligibilityError(err instanceof Error ? err.message : "Unknown error");
-      setCreatorBalance(BigInt(0));
-    } finally { setIsCheckingEligibility(false); }
-  }, [combinedAddress]);
-
-  useEffect(() => {
-    if (combinedAddress && isAuthenticated) refreshCreatorStatus();
-  }, [combinedAddress, isAuthenticated, refreshCreatorStatus]);
+  // Creator token gating is retired from the focused contributor flow. Keep
+  // the legacy context shape as an inert compatibility stub because older
+  // mission-era components still type-check against it.
+  const refreshCreatorStatus = useCallback(async () => {}, []);
+  const creatorBalance: bigint | null = null;
+  const isCheckingEligibility = false;
+  const eligibilityError: string | null = null;
 
   const signIn = useCallback(async () => {
     setIsAuthenticating(true);
@@ -154,7 +128,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               }
               setIsAuthenticated(true);
               setSessionAddress(account.address);
-              try { await convertReferralOnSignIn(account.address); } catch {}
               return;
             }
           }
@@ -192,7 +165,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       setIsAuthenticated(true);
       setSessionAddress(addr);
-      try { await convertReferralOnSignIn(addr); } catch {}
     } catch (err) {
       console.error("Sign in failed:", err);
       setError(err instanceof Error ? err.message : "Sign in failed");
@@ -223,7 +195,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     signOut,
     error,
     creatorBalance,
-    isCreatorEligible: creatorBalance !== null ? meetsCreatorRequirements(creatorBalance) : false,
+    isCreatorEligible: false,
     isCheckingEligibility,
     eligibilityError,
     refreshCreatorStatus,

@@ -27,7 +27,6 @@ interface DubbingPanelProps {
   onDubbingComplete?: (dubbedBlob: Blob, language: string, sourceVersionId: string) => void;
   onAddVersion?: (blob: Blob, source: AudioVersionSource, parentVersionId: string, metadata: Partial<AudioVersionMetadata>) => void;
   disabled?: boolean;
-  onWalletModalOpen?: () => void;
   recordingTitle?: string;
 }
 
@@ -37,7 +36,6 @@ export default function DubbingPanel({
   onDubbingComplete,
   onAddVersion,
   disabled = false,
-  onWalletModalOpen,
   recordingTitle = "",
 }: DubbingPanelProps) {
   const [selectedTargetLanguage, setSelectedTargetLanguage] = useState("");
@@ -73,7 +71,7 @@ export default function DubbingPanel({
   const { data: aiStatus } = useAIServiceStatus();
 
   // Use global freemium state
-  const { userTier, canUseDubbing, incrementDubbingUsage, getRemainingQuota } =
+  const { canUseDubbing, incrementDubbingUsage, getRemainingQuota } =
     useFreemiumStore();
 
   const remainingQuota = getRemainingQuota();
@@ -99,11 +97,10 @@ export default function DubbingPanel({
 
     // Check if user can use dubbing
     if (!canUseDubbing()) {
-      setError("Weekly dubbing limit reached. Upgrade for unlimited dubbing!");
+      setError("Weekly dubbing limit reached. Try again after the weekly reset.");
       setToastType("error");
       setToastMessage("Weekly dubbing limit reached");
       setTimeout(() => setToastMessage(null), 4000);
-      if (onWalletModalOpen) onWalletModalOpen();
       return;
     }
 
@@ -233,8 +230,7 @@ export default function DubbingPanel({
     canUseDubbing,
     incrementDubbingUsage,
     onDubbingComplete,
-    onWalletModalOpen,
-    dubAudio,
+      dubAudio,
   ]);
 
   const handleDownload = useCallback(() => {
@@ -322,10 +318,7 @@ export default function DubbingPanel({
         </div>
         <div className="text-right">
           <span className="text-sm text-gray-400">
-            {userTier === "premium"
-              ? "∞ unlimited"
-              : `${remainingQuota.dubbing}/${useFreemiumStore.getState().WEEKLY_DUBBING_LIMIT
-              } free this week`}
+            {`${remainingQuota.dubbing}/${useFreemiumStore.getState().WEEKLY_DUBBING_LIMIT} free this week`}
           </span>
           {/* Service status badge */}
           <div className="mt-1 text-xs">
@@ -341,16 +334,8 @@ export default function DubbingPanel({
               </span>
             )}
           </div>
-          {userTier !== "premium" && remainingQuota.dubbing === 0 && (
-            <div className="mt-1">
-              <p className="text-xs text-yellow-400">Weekly limit reached!</p>
-              <button
-                onClick={onWalletModalOpen}
-                className="text-xs underline" style={{ color: "var(--lr-night-accent)" }}
-              >
-                Upgrade for unlimited →
-              </button>
-            </div>
+          {remainingQuota.dubbing === 0 && (
+            <p className="mt-1 text-xs text-yellow-400">Weekly limit reached. Try again after the weekly reset.</p>
           )}
         </div>
       </div>

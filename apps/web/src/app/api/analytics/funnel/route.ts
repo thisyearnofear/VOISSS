@@ -18,8 +18,6 @@ interface TelemetryEvent {
   voiceId?: string;
   elapsed?: number;
   error?: string;
-  pack?: string;
-  amount?: number;
 }
 
 interface FlushRequest {
@@ -38,8 +36,6 @@ const ALLOWED_EVENTS = new Set([
   "generation_succeeded",
   "generation_failed",
   "first_playback",
-  "payment_initiated",
-  "payment_completed",
 ]);
 
 function sanitizeEvent(evt: TelemetryEvent): { name: string; params: Record<string, string | number | boolean> } | null {
@@ -52,8 +48,6 @@ function sanitizeEvent(evt: TelemetryEvent): { name: string; params: Record<stri
     params.elapsed_ms = Math.max(0, Math.round(evt.elapsed));
   }
   if (evt.error) params.error = String(evt.error).slice(0, 200);
-  if (evt.pack) params.pack = String(evt.pack).slice(0, 50);
-  if (typeof evt.amount === "number" && Number.isFinite(evt.amount)) params.amount = evt.amount;
   // Engagement event — must affect bounce/session timing, so NOT non_interaction.
   params.engagement_time_msec = 100;
   return { name, params };

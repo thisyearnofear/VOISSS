@@ -385,16 +385,20 @@ export function setUseRedis(enabled: boolean): void {
  * Falls back to in-memory if Redis is unavailable
  */
 export function getTracker(): RedisUsageTracker | InMemoryUsageTracker {
-  if (useRedis) {
-    try {
-      return getUsageTracker();
-    } catch {
-      console.warn('[PaymentRouter] Redis unavailable, falling back to in-memory tracker');
-      useRedis = false;
-      return getFallbackTracker();
-    }
+  // Redis is opt-in and must be explicitly configured. In serverless/local
+  // deployments REDIS_URL is commonly absent; probing localhost after an x402
+  // settlement can delay or break the paid response even though usage
+  // accounting is non-critical bookkeeping.
+  const explicitlyEnabled = useRedis && process.env.USE_REDIS !== 'false' && Boolean(process.env.REDIS_URL);
+  if (!explicitlyEnabled) return getFallbackTracker();
+
+  try {
+    return getUsageTracker();
+  } catch {
+    console.warn('[PaymentRouter] Redis unavailable, falling back to in-memory tracker');
+    useRedis = false;
+    return getFallbackTracker();
   }
-  return getFallbackTracker();
 }
 
 /**

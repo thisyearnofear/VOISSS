@@ -14,7 +14,7 @@
     "deploy:marketplace:sepolia": "hardhat run scripts/deploy-marketplace.ts --network baseSepolia",
     "verify:base": "hardhat verify --network base",
     "verify:base-sepolia": "hardhat verify --network baseSepolia",
-    "test:gasless": "hardhat run scripts/test-gasless-flow.js --network baseSepolia",
+    "test:recording-flow": "hardhat run scripts/test-recording-flow.js --network baseSepolia",
     "update:contract": "node scripts/update-contract-address.js",
     "dev:vinext": "vite dev --port 3001",
     "build:vinext": "vite build",

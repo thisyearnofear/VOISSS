@@ -7,13 +7,9 @@ import { usePathname } from "next/navigation";
 /**
  * Ticker — the market breathing.
  *
- * A phosphor HUD strip that streams recent vocalize + license events.
- * No backend SSE yet, so we synthesize a plausible live feed from real
- * catalog stats + synthetic agent events, cycling SSE-style. The point is
- * not to fake volume but to make the *kind* of activity visible: every
- * voice has a price-per-character, a split, and a use that an agent paid for.
- *
- * When a real /api/analytics/hackathon feed exists, replace SCOOP with fetch.
+ * A phosphor HUD strip for static protocol facts. It must not synthesize
+ * transactions or imply live marketplace volume. If a real auditable activity
+ * feed exists later, replace these capability facts with actual events.
  */
 
 type Tick = {
@@ -24,26 +20,15 @@ type Tick = {
 };
 
 const STATIC_SEED: Tick[] = [
-  { id: "1", mono: "VOCALIZE", text: "agent 0x9a·e7 → Rachel · “warm welcome for a sleep app” · 42 chars · $0.000042", href: "/developers" },
-  { id: "2", mono: "SETTLE", text: "0.7 USDC → 70% contributor · 30% protocol · Base 8453", href: "/developers" },
-  { id: "3", mono: "LICENSE", text: "Bella — non-exclusive · $49 · tx 0xBE85…7a41", href: "/marketplace" },
-  { id: "4", mono: "VOCALIZE", text: "agent 0x41·c2 → Antoni · “An energetic ad for NYC coffee” · 78 chars · $0.000078", href: "/developers" },
-  { id: "5", mono: "PHOSPHOR", text: "Every voice is a licensed signal · Inspect provenance on-card", href: "/marketplace" },
-  { id: "6", mono: "API", text: "POST /api/agents/vocalize · 1 micro-USDC per char · x402 · CDP settle", href: "/developers" },
-  { id: "7", mono: "GRID", text: "22 platform voices · pay-per-use · no onboarding", href: "/marketplace" },
-  { id: "8", mono: "MATCH", text: "Brief → archetype → six dims → ranked reasons · s/01–04", href: "/" },
+  { id: "1", mono: "VOCALIZE", text: "POST /api/agents/vocalize · metered per character · x402 v1", href: "/developers" },
+  { id: "2", mono: "LICENSE", text: "Contributor license purchases execute VoiceLicenseMarket on Base", href: "/marketplace" },
+  { id: "3", mono: "EVIDENCE", text: "Manifests and receipts record rights status, audio hashes, and payment evidence", href: "/developers" },
+  { id: "4", mono: "RIGHTS", text: "Provider terms and contributor licenses are labeled separately", href: "/marketplace" },
+  { id: "5", mono: "MATCH", text: "Brief → archetype → ranked reasons → inspect before use", href: "/" },
 ];
-
-function formatAge(ms: number) {
-  const s = Math.floor(ms / 1000);
-  if (s < 60) return `${s}s ago`;
-  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
-  return `${Math.floor(s / 3600)}h ago`;
-}
 
 export default function Ticker() {
   const [ticks, setTicks] = useState<Tick[]>(STATIC_SEED);
-  const [now] = useState(() => Date.now());
   const pathname = usePathname();
   const isMarketplace = pathname?.startsWith("/marketplace");
   // Poll catalog stats to keep ticker honest — if voices grow, we whisper it
@@ -62,7 +47,7 @@ export default function Ticker() {
             const live: Tick = {
               id: "count",
               mono: "COUNT",
-              text: `${count} voices live · ranked by plain-English brief in ~100ms`,
+              text: `${count} catalog voices currently returned by the marketplace API`,
               href: "/marketplace",
             };
             return [live, ...prev.slice(0, 7)];
@@ -86,7 +71,7 @@ export default function Ticker() {
   return (
     <div
       className="voisss-ticker relative z-[61] hidden sm:flex h-7 items-center overflow-hidden border-b border-white/[0.06] bg-[#0A0E1A] text-white"
-      aria-label="Live activity"
+      aria-label="Protocol facts"
       aria-live="off"
       tabIndex={-1}
     >
@@ -94,9 +79,9 @@ export default function Ticker() {
       <div className="shrink-0 flex items-center gap-2 pl-3 pr-3 border-r border-white/10 bg-[#0A0E1A]">
         <span className="inline-flex items-center gap-1.5">
           <span className="h-1.5 w-1.5 rounded-full bg-[#D6FF2A] shadow-[0_0_8px_rgba(214,255,42,0.8)] animate-pulse" />
-          <span className="font-mono text-[10px] font-bold tracking-[0.18em] text-[#D6FF2A]">LIVE</span>
+          <span className="font-mono text-[10px] font-bold tracking-[0.18em] text-[#D6FF2A]">SIGNAL</span>
         </span>
-        <span className="hidden lg:inline font-mono text-[10px] tracking-wide text-white/60">licensed signal · Base 8453</span>
+        <span className="hidden lg:inline font-mono text-[10px] tracking-wide text-white/60">rights evidence · Base 8453</span>
       </div>
 
       {/* scrolling strip — hover/focus to pause so inspectability matches promise */}
@@ -113,7 +98,6 @@ export default function Ticker() {
                 {t.mono}
               </span>
               <span>{t.text}</span>
-              <span className="text-white/30">· {formatAge(Date.now() - now + i * 9000)}</span>
             </Link>
           ))}
         </div>

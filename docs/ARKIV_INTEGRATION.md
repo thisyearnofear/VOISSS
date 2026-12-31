@@ -1,9 +1,14 @@
 # VOISSS × Arkiv Network Integration
 
-VOISSS uses **Arkiv Braga Testnet** as a decentralized data layer for voice insights, humanity verification certificates, and agent memory. This enables permanent, user-owned storage for AI-generated voice analysis.
+> **Current status:** experimental evidence layer — Arkiv writes are explicit, authenticated contributor actions on Braga Testnet. They are not production-grade legal provenance, C2PA signing, or marketplace license evidence by themselves.
 
-**Network:** Braga Testnet (Chain ID: `60138453102`)  
-**Explorer:** https://explorer.braga.hoodi.arkiv.network  
+
+VOISSS uses **Arkiv Braga Testnet** as a decentralized data layer for voice insights, human-likeness assessment artifacts, and contributor-controlled evidence archives. This enables permanent, user-owned storage for AI-generated voice analysis.
+
+**Boundary:** these assessments are automated signals only. They do not verify a speaker's identity, consent, ownership, humanity in a legal/biometric sense, or licensing rights. The Arkiv write is evidence that a particular analysis artifact was archived, not independent proof that the underlying claim is true.
+
+**Network:** Braga Testnet (Chain ID: `60138453102`)
+**Explorer:** https://explorer.braga.hoodi.arkiv.network
 
 ---
 
@@ -22,9 +27,9 @@ Stores AI-generated voice analysis including emotional analysis, sentiment score
 | `createdAt` | **number** | Enables `gt()` / `lt()` range queries |
 | `content` | string | Voice analysis text |
 
-### HumanityCertificate
+### Human-likeness assessment (legacy entityType: `HumanityCertificate`)
 
-Stores verification attestations linked to voice insights, proving human authenticity.
+Stores automated assessment artifacts linked to voice insights. Despite the legacy entity type name, this is not proof of humanity, identity, consent, ownership, or licensing rights.
 
 | Attribute | Type | Purpose |
 |-----------|------|---------|
@@ -32,7 +37,7 @@ Stores verification attestations linked to voice insights, proving human authent
 | `entityType` | string | `HumanityCertificate` |
 | `parentInsightId` | string | Links to parent VoiceInsight |
 | `status` | string | `certain` / `uncertain` |
-| `badge` | string | Verification badge |
+| `badge` | string | Model-generated assessment label |
 | `createdAt` | **number** | Enables time-range queries |
 
 ---
@@ -42,8 +47,8 @@ Stores verification attestations linked to voice insights, proving human authent
 | Method | Path | Description |
 |--------|------|-------------|
 | POST | `/api/arkiv/save-insight` | Create a VoiceInsight entity |
-| POST | `/api/arkiv/save-certificate` | Create a HumanityCertificate entity |
-| POST | `/api/arkiv/save-batch` | Create both insight + certificate atomically with ownership transfer |
+| POST | `/api/arkiv/save-certificate` | Create a human-likeness assessment entity (legacy schema name: HumanityCertificate) |
+| POST | `/api/arkiv/save-batch` | Create both insight + assessment atomically with ownership transfer |
 | GET | `/api/arkiv/query` | Query entities with combinable filters |
 | GET | `/api/health` | Service status and configured features |
 
@@ -55,7 +60,7 @@ Stores verification attestations linked to voice insights, proving human authent
 Server wallet creates entities, then transfers `$owner` to the user's wallet atomically via `mutateEntities` ownershipChanges. This means users (not VOISSS) control their data.
 
 ### 2. Batch Operations
-`POST /api/arkiv/save-batch` creates an insight + certificate + ownership transfer in a single transaction.
+`POST /api/arkiv/save-batch` creates an insight + assessment + ownership transfer in a single transaction.
 
 ### 3. Numeric Time Attributes
 `createdAt` is stored as `Date.now()` (number, not string), enabling `gt()` / `lt()` range queries for time-based filtering.
@@ -63,7 +68,7 @@ Server wallet creates entities, then transfers `$owner` to the user's wallet ato
 ### 4. Differentiated Expiration
 - Working drafts: 30 days
 - Archive insights: 365 days
-- Certificates: 730 days
+- Assessment artifacts: 730 days
 
 ### 5. Idempotent Writes
 Include the `Idempotency-Key` header to prevent duplicate entity creation.

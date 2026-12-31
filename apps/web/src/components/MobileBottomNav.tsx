@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Mic, Store, AudioLines, FileText, Gauge } from "lucide-react";
+import { Mic, Store, AudioLines, FileText } from "lucide-react";
 
 export default function MobileBottomNav() {
   const pathname = usePathname();
@@ -12,13 +12,12 @@ export default function MobileBottomNav() {
     { href: "/marketplace", label: "Discover", icon: Store },
     {
       href: "/generate",
-      label: "Generate",
+      label: "Workspace",
       icon: AudioLines,
       primary: true,
     },
-    { href: "/sell", label: "Sell", icon: Mic },
-    { href: "/developers", label: "API", icon: FileText },
-    { href: "/benchmarks", label: "Bench", icon: Gauge },
+    { href: "/sell", label: "Contributors", icon: Mic },
+    { href: "/developers", label: "Developers", icon: FileText },
   ];
 
   return (

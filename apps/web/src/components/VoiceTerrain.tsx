@@ -68,7 +68,7 @@ export default function VoiceTerrain({ className = "" }: { className?: string })
     // continuous life: smoothed voice energy + ambient breath + settle pulse
     let energy = 0;
     let ambiance = 0; // smoothed breath, so nothing ever sits perfectly still
-    let settle = 0; // 0..1 — decays after an agent pays (70/30 split sweep)
+    let settle = 0; // 0..1 — decays after a license purchase or preview generation completion
     let nextAmbientRipple = 2.6;
 
     const ribbons = Array.from({ length: RIBBON_COUNT }, (_, i) => ({
@@ -150,9 +150,9 @@ export default function VoiceTerrain({ className = "" }: { className?: string })
       return () => ro.disconnect();
     }
 
-    // discrete voice moments: a voice lifts off, or an agent settles 70/30
+    // discrete voice moments: a voice lifts off, or a preview/license completes
     const unsubscribe = onVoicePulse((pulse) => {
-      if (pulse === "settle") {
+      if (pulse === "settle" || pulse === "generate") {
         settle = 1;
         ripples.push({ x: 0.72, speed: 0.5, life: 1 });
       } else {
@@ -283,7 +283,7 @@ export default function VoiceTerrain({ className = "" }: { className?: string })
       g.fillStyle = glow;
       g.fillRect(0, 0, width, height);
 
-      // ── settle: the agent paid — sweep the split across the field at the live ratio ──
+      // ── settle/generate: a completed audio moment sweeps the split across the field ──
       // getSettleSplit is live (drag the bar below and the sweep follows) — default 0.7
       const split = getSettleSplit();
       if (settle > 0) {

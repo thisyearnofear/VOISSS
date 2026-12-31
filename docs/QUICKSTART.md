@@ -1,17 +1,13 @@
 # VOISSS Quickstart
 
-**Last Updated:** April 2026
+VOISSS is rights-evidenced voice infrastructure for agents, developers, and voice contributors. The focused web product is built around discovery, machine-readable license evidence, x402 metered generation, and contributor license purchases on Base.
 
-B2B voice licensing marketplace where AI agents purchase authentic human voices. Built on Base blockchain with ElevenLabs TTS, IPFS storage, and OWS multi-chain payments.
-
-**Live:** https://voisss.famile.xyz
-
----
+Live app: https://voisss.famile.xyz
 
 ## Prerequisites
 
-- Node.js v18+
-- pnpm v8+
+- Node.js 18+
+- pnpm 8+
 - Git
 
 ## Setup
@@ -19,146 +15,117 @@ B2B voice licensing marketplace where AI agents purchase authentic human voices.
 ```bash
 git clone https://github.com/thisyearnofear/VOISSS.git && cd VOISSS
 pnpm install
-cp apps/web/.env.example apps/web/.env.local
-cp .env.example .env
+cp apps/web/env.example apps/web/.env.local
 ```
 
-### Essential Environment Variables
+Build workspace package outputs before building the web app:
+
+```bash
+pnpm --filter @voisss/shared build
+pnpm --filter @voisss/ui build
+```
+
+## Essential environment variables
 
 | Variable | Purpose |
-|----------|---------|
-| `NEXT_PUBLIC_BASE_CHAIN_ID` | 8453 (Base Mainnet) |
-| `SPENDER_PRIVATE_KEY` | Gasless tx wallet |
-| `ELEVENLABS_API_KEY` | Server-side voice synthesis and contributor cloning |
-| `NEXT_PUBLIC_ELEVENLABS_API_KEY` | Optional client-side ElevenLabs features |
-| `PINATA_API_KEY` / `PINATA_API_SECRET` | IPFS storage |
-| `CDP_API_KEY_ID` / `CDP_API_KEY_SECRET` | x402 payments |
-| `X402_PAY_TO_ADDRESS` | Payment recipient wallet |
+|---|---|
+| `ELEVENLABS_API_KEY` | Server-side catalog generation and contributor cloning |
+| `X402_PAY_TO_ADDRESS` | Dedicated USDC treasury recipient for exact x402 payment |
+| `CDP_API_KEY_ID` / `CDP_API_KEY_SECRET` | CDP facilitator verification/settlement |
+| `AUTH_JWT_SECRET` / `AUTH_NONCE_SECRET` | Required production auth secrets |
+| `PINATA_API_KEY` / `PINATA_API_SECRET` | Server-only IPFS persistence |
+| `NEXT_PUBLIC_VOICE_RECORDS_CONTRACT` | VoiceRecords contract |
+| `NEXT_PUBLIC_VOICE_LICENSE_MARKET_ADDRESS` | VoiceLicenseMarket contract, required for contributor purchases |
+| `NEXT_PUBLIC_BASE_CHAIN_ID` | `8453` for Base mainnet |
 
-### Smart Contract Addresses (Base Mainnet)
-
-| Contract | Address |
-|----------|---------|
-| AgentRegistry (v2) | `0xBE857DB4B4bD71a8bf8f50f950eecD7dDe68b85c` |
-| ReputationRegistry | `0xA09094Cc126166deC8800a7Ada7a3BbDAA32B127` |
-| VoiceRecords | `0x32bd629fBD5096b37f1cAee011A7E481A09Ac54D` |
-| $VOISSS Token | `0x1c3174c2aea455f1efb088e4ca4ecb4ab52d1b07` |
-| $PAPAJAMS Token | `0x2e9be99b199c874bd403f1b70fcaa9f11f47b96c` |
-| USDC | `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913` |
+Never expose private keys, Pinata credentials, database URLs, or auth secrets through `NEXT_PUBLIC_*` variables.
 
 ## Run
 
 ```bash
-pnpm dev:web      # Web app (port 4445)
-pnpm dev:mobile   # React Native (in progress)
-pnpm build        # Production build
-pnpm test         # Run tests
+pnpm dev:web              # legacy Next dev
+cd apps/web && pnpm dev:vinext   # vinext/workerd dev matching production runtime
 ```
 
-### x402 Payment Testing
+Production-shaped build:
 
 ```bash
-pnpm x402:debug check-env         # Verify config
-export TEST_AGENT_PRIVATE_KEY=0xKey
-pnpm x402:test                    # End-to-end payment test
+cd apps/web && pnpm build:vinext
 ```
 
-## Monorepo Structure
+## Focused verification
 
-```
-voisss/
-├── apps/
-│   ├── web/              # Next.js 15 + Base Account SDK
-│   ├── mobile/           # React Native + Expo + Scroll
-│   └── mobile-flutter/   # Flutter + Serverpod + Venice AI
-├── packages/
-│   ├── shared/           # Common utilities, types, services, route registry
-│   ├── sdk/              # Public TypeScript SDK (@voisss/sdk)
-│   └── ui/               # Shared UI components
-├── services/
-│   └── voisss-backend/   # Express service: dubbing, ACP listener worker
-├── docs/                 # Documentation
-│   └── adr/              # Architecture decision records
-├── scripts/              # Test and utility scripts (incl. check:routes)
-└── apps/web/cloudflare.config.ts  # Web app deploy config (Cloudflare Workers via vinext)
+From the repository root:
+
+```bash
+pnpm check:routes
+pnpm --filter @voisss/shared build
+pnpm --filter @voisss/ui build
 ```
 
-## Platform Status
+From `apps/web`:
 
-| Platform | Status | Blockchain |
-|----------|--------|------------|
-| Web | ✅ Production | Base Mainnet |
-| Mobile (RN) | 🔄 In Progress | Scroll Sepolia |
-| Flutter | ✅ AI Butler Live | None (Serverpod) |
+```bash
+pnpm exec vitest run \
+  test/license-manifest.test.ts \
+  test/recording-metadata.test.ts \
+  test/listening-room.test.ts \
+  test/listening-player.test.ts \
+  test/listening-preview.test.ts \
+  test/voice-detail.test.ts \
+  test/preview-request.test.ts
+```
 
-## Common Issues
+Also run web typecheck/build and focused ESLint before committing. `git diff --check` should be clean.
 
-| Issue | Fix |
-|-------|-----|
-| "CDP API keys not configured" | Set `CDP_API_KEY_ID` and `CDP_API_KEY_SECRET` |
-| "Invalid x402PayTo address" | Ensure valid 0x + 42 char address |
-| "Payment verification failed" | Check CDP keys, verify agent has USDC on Base |
-| "Facilitator error (401)" | Regenerate CDP keys at portal.cdp.coinbase.com |
-| "Voice cloning is not configured" | Set `ELEVENLABS_API_KEY` |
-| "Failed to archive reference samples to IPFS" | Set `PINATA_API_KEY` and `PINATA_API_SECRET` |
+## Core API smoke tests
 
-## Network Config
+```bash
+# Voice inventory
+curl https://voisss.famile.xyz/api/marketplace/voices
 
-| Network | Chain ID | RPC | Explorer |
-|---------|----------|-----|----------|
-| Base Mainnet | 8453 | https://mainnet.base.org | https://basescan.org |
-| Base Sepolia | 84532 | https://sepolia.base.org | https://sepolia.basescan.org |
-| Scroll Sepolia | 534351 | https://sepolia-rpc.scroll.io | https://sepolia.scrollscan.com |
+# License manifest
+curl "https://voisss.famile.xyz/api/licenses/manifest?voiceId=21m00Tcm4TlvDq8ikWAM"
 
-## Documentation
+# Free preview — binary audio, not JSON
+curl -X POST https://voisss.famile.xyz/api/agents/vocalize \
+  -H "Content-Type: application/json" \
+  --output preview.mp3 \
+  -d '{"text":"Hello","voiceId":"21m00Tcm4TlvDq8ikWAM","preview":true}'
+```
+
+Paid generation requires x402 signing. Use [AGENT_API.md](./AGENT_API.md) or the `/developers` page rather than hand-rolling payment authorization.
+
+## Monorepo shape
+
+```text
+apps/web/                  focused Next/vinext web app and API
+packages/shared/           shared types, pricing, route registry, license schemas
+packages/ui/               shared UI primitives
+packages/sdk/              SDK work in progress
+services/voisss-backend/   legacy backend service outside the focused web API
+apps/mobile-flutter/       separate Voice the Silence experiment
+apps/flutter-backend-serverpod/ separate Serverpod backend for that experiment
+```
+
+Legacy hackathon surfaces may still exist in history or as explicit 410 compatibility endpoints. The route registry at `packages/shared/src/api/routes.ts` is the canonical machine-readable inventory.
+
+## Documentation map
 
 | Doc | Contents |
-|-----|----------|
-| [AGENT_API.md](./AGENT_API.md) | Agent API, OWS payments, security, events |
-| [BLOCKCHAIN.md](./BLOCKCHAIN.md) | Contracts, tokens, x402, marketplace |
-| [ARKIV_INTEGRATION.md](./ARKIV_INTEGRATION.md) | Arkiv Braga Testnet: entity schema, API endpoints, query patterns |
+|---|---|
+| [GETTING_STARTED.md](./GETTING_STARTED.md) | User/contributor/developer entry points |
+| [AGENT_API.md](./AGENT_API.md) | Focused agent API, x402, manifests, receipts |
+| [BLOCKCHAIN.md](./BLOCKCHAIN.md) | Contract behavior, payment boundaries, treasury caveat |
+| [MARKET_POSITIONING.md](./MARKET_POSITIONING.md) | Market and acquisition strategy |
 
-## Links
+## Common issues
 
-- **GitHub:** https://github.com/thisyearnofear/VOISSS
-- **Live App:** https://voisss.famile.xyz
-- **Getting Started:** [GETTING_STARTED.md](./GETTING_STARTED.md)
-- **Telegram:** https://t.me/+jG3_jEJF8YFmOTY1
-- **CDP Portal:** https://portal.cdp.coinbase.com
-- **Base Sepolia Faucet:** https://www.coinbase.com/faucets/base-ethereum-sepolia-faucet
-
----
-
-## Next Steps
-
-After setup, consider:
-1. **Browse the marketplace** at `/marketplace` to see available voices
-2. **Try the API** with the preview endpoint (no payment required)
-3. **Read the agent API docs** at [AGENT_API.md](./AGENT_API.md)
-4. **Join the community** on Telegram for support and updates
-
-## Recent Progress (June 2026)
-
-The repository is on a planned path from "hackathon prototype" (~6/10) to "solid production" (~9/10). The full plan lives in [adr/0001-starknet-cairo-removal.md](./adr/0001-starknet-cairo-removal.md) and following ADRs.
-
-| Phase | Status | What landed |
-|---|---|---|
-| 0.1 | ✅ | Starknet / Cairo removed per [ADR 0001](./adr/0001-starknet-cairo-removal.md). 28 files deleted, 14 edited. Mobile app entanglement (UI only) deferred. |
-| 0.2 | ✅ | ACP listener unified. JS worker replaced by a 20-line shim that calls `startAcpListenerWorker()` in `packages/shared`. PM2 still runs the same process. |
-| 0.3 | ✅ | Route registry (`packages/shared/src/api/routes.ts`) is the canonical list of 84 endpoints, with `live` / `planned` / `deprecated` status. `pnpm run check:routes` validates the filesystem matches. |
-| 1A | ✅ | The 4 documented-but-missing routes are live: `/api/acp/listener` (admin), `/api/butler/memory` (action-based GET/POST), `/api/agents/voice-clone` (410 alias to canonical). All have happy-path tests. |
-| 2B (start) | 🚧 | Critical-path tests in place: `x402Client` (32), `PaymentRouter` (10), `agent-rate-limiter` (11). **73 tests, 0 flakes** across `apps/web` and `packages/shared`. |
-
-### Up next (in order of leverage)
-
-1. **More critical-path tests.** `agent-security`, `agent-event-hub`, `engagement-service`, and `persistent-mission-service` still have zero coverage. The security and event-hub tests are highest-leverage because they guard the most-trafficked route (`/api/agents/vocalize`).
-2. **Smart contract tests.** `apps/web/contracts/` has 5 Solidity contracts and zero Hardhat tests. Phase 3 of the plan.
-3. **Strict TypeScript across the repo.** Move to `"strict": true`, `"noUncheckedIndexedAccess": true`, and fix the resulting errors. Catches a class of bugs at compile time.
-4. **CI pipeline.** The repo has only one workflow (`deploy-voisss-backend.yml`). Plan calls for typecheck + lint + tests + route check + Hardhat tests on every PR.
-5. **OpenAPI from the route registry.** The hand-written `/api/agents/openapi.json` is six endpoints. The registry has 84. Auto-generate.
-6. **E2E tests.** Playwright on the marketplace / studio / agent-vocalize flows.
-
-For each, the work is mechanical and reviewable. None require a fundamental redesign.
-
----
-
+| Issue | Fix |
+|---|---|
+| `CDP API keys required` | Set `CDP_API_KEY_ID` and `CDP_API_KEY_SECRET` |
+| `X402_PAY_TO_ADDRESS not set` | Configure a valid dedicated treasury recipient |
+| Payment verification fails | Ensure the payer has USDC on Base and uses exact live 402 requirements |
+| Marketplace listing unavailable | Configure/deploy `NEXT_PUBLIC_VOICE_LICENSE_MARKET_ADDRESS` |
+| Recording metadata revert | Keep compact contributor terms; the app uses the 2048-byte metadata builder |
+| IPFS archival fails | Configure server-side `PINATA_API_KEY` and `PINATA_API_SECRET` |

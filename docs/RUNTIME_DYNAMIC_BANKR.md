@@ -1,7 +1,10 @@
 # Runtime — Dynamic + Bankr Integration
 
-**Status:** production-ready, graceful degradation, zero breaking changes. Web build
-passes without Dynamic/Bankr keys or packages installed (CI stays green).
+> **Current status:** archived/reference-only — Historical Runtime hackathon integration notes. Dynamic server-custody signing and Bankr operational surfaces are retired; x402 payer-signed generation is the current payment path.
+
+
+**Historical status then:** production-ready, graceful degradation, zero breaking changes.
+**Current status:** retired compatibility surface; do not execute these instructions against the focused product.
 
 **Handbook:** https://runtime.nyc/handbook (Sep 13–19, 2026 · NYC + Online)
 **Submit by:** Sat Sep 19 4 PM EDT · Demos 5 PM EDT

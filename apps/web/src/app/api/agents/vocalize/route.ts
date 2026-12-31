@@ -1,22 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   VoiceGenerationRequestSchema,
-  VoiceGenerationRequest,
-  getPaymentRouter,
   calculateServiceCost,
   formatUSDC,
   createPaymentRequiredResponse,
   X402PaymentPayload,
   parsePaymentHeader,
-  IPFSService,
   AUDIO_CONFIG,
   SERVICE_COSTS,
+  sha256Hex,
+  type VoiceLicenseManifest,
+  type VoiceLicenseReceipt,
 } from "@voisss/shared";
 import { getIdentifier } from "@/lib/rate-limit";
-import { getAgentVerificationService } from "@voisss/shared/services/agent-verification";
-import { getAgentRateLimiter, AgentTierLimits } from "@voisss/shared/services/agent-rate-limiter";
-import { getAgentSecurityService, AgentSecurityProfile } from "@voisss/shared/services/agent-security";
-import { getAgentEventHub, VOISSS_EVENT_TYPES } from "@voisss/shared/services/agent-event-hub";
+import { getAgentRateLimiter } from "@voisss/shared/services/agent-rate-limiter";
 import { createHash } from "crypto";
 import {
   applyAudioTags,
@@ -28,14 +25,14 @@ import {
   type GenerationOptions,
 } from "@/lib/voice-style";
 import {
-  extractOWSWallet,
-  hasOWSWallet,
-  createOWSPaymentRequirements,
-  verifyOWSPayment,
-  createOWSPaymentResponse,
-  getChainPricingMultiplier,
-  type OWSWalletInfo,
-} from "@/lib/ows-payment";
+  buildVoiceLicenseManifestBundle,
+  createVoiceLicenseReceipt,
+  finalizeVoiceLicenseReceiptStorage,
+  resolveVoiceLicenseContext,
+} from "@/lib/voice-license";
+import { listLicenseReceipts, saveLicenseReceipt } from "@/lib/license-store";
+import { createVocalizePaymentRouter, devCreditsEnabled } from "@/lib/payment-router";
+import { vocalizeX402AuthorizationLock } from "@/lib/x402-authorization-lock";
 
 // Idempotency cache with TTL cleanup
 class IdempotencyCache {
@@ -68,30 +65,32 @@ class IdempotencyCache {
 const idempotencyCache = new IdempotencyCache();
 const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
-// IPFS service for audio storage
-const ipfsService = new IPFSService({
-  provider: 'pinata',
-  apiKey: process.env.PINATA_API_KEY,
-  apiSecret: process.env.PINATA_API_SECRET,
-});
-
-// Use shared validation schema
-type VocalizeRequest = VoiceGenerationRequest;
-
 // Response types
 interface VocalizeResponse {
   success: boolean;
   data?: {
     audioUrl: string;
     contentHash: string;
-    cost: string; // USDC wei as string
+    cost: string; // formatted USDC, e.g. "$0.01"
+    costAtomicUsdc?: string;
+    baseCost?: string;
+    baseCostAtomicUsdc?: string;
     characterCount: number;
-    creditBalance?: string; // USDC wei as string
+    creditBalance?: string; // formatted USDC when dev credits are enabled
+    creditBalanceAtomicUsdc?: string;
     tier?: string;
     paymentMethod?: string;
     ipfsHash?: string;
     recordingId?: string;
     txHash?: string;
+    license?: {
+      manifestHash: string;
+      manifestUri: string;
+      manifest: VoiceLicenseManifest;
+      receipt: VoiceLicenseReceipt;
+    };
+    licenseError?: string;
+    reusedPaymentNonce?: boolean;
   };
   error?: string;
   paymentRequired?: {
@@ -106,35 +105,40 @@ const CHARS_PER_SECOND = 2.5; // ~150 chars per minute for ElevenLabs multilingu
 export const runtime = "nodejs";
 
 // Initialize payment router
-const paymentRouter = getPaymentRouter({
-  preference: 'credits_first',
-  x402PayTo: process.env.X402_PAY_TO_ADDRESS || '',
-});
+const paymentRouter = createVocalizePaymentRouter();
 
 /**
  * POST /api/agents/vocalize
  * 
- * Generate voice from text. Supports multiple payment methods:
- * 1. Prepaid credits (for registered agents)
- * 2. Token-gated tier access (for $VOISSS holders)
- * 3. x402 USDC payment (fallback)
+ * Generate voice from text. Standard traffic is payer-signed exact x402 USDC
+ * on Base. Process-memory prepaid credits are a local-development escape
+ * hatch only; Dynamic server-custody payment signing and OWS multi-chain
+ * payment compatibility are retired.
  */
 export async function POST(req: NextRequest): Promise<Response> {
-  const requestStart = Date.now();
+  let x402AuthorizationLockKey: string | null = null;
 
   try {
-    // Check for OWS wallet first
-    const owsWallet = extractOWSWallet(req.headers);
-    const isOWSRequest = !!owsWallet;
+    // Parse and validate request first (for rate limit identifier)
+    const body = await req.json();
+    const validatedRequest = VoiceGenerationRequestSchema.parse(body);
 
-    if (isOWSRequest) {
-      console.log(`🔷 OWS wallet detected: ${owsWallet.address} on ${owsWallet.chainName}`);
-    }
+    const { text, voiceId, agentAddress, options, archetype, maxDurationMs: requestMaxDurationMs, preview } = validatedRequest;
 
-    // Check idempotency key first
+    // Idempotency keys are scoped to the declared control wallet (or request
+    // identifier for previews). An unscoped key must never let one caller replay
+    // another payer's generated output or collide across independent agents.
     const idempotencyKey = req.headers.get('Idempotency-Key');
-    if (idempotencyKey) {
-      const cached = idempotencyCache.get(idempotencyKey);
+    const x402PaymentHeader = req.headers.get('X-PAYMENT');
+    const idempotencySubject = (agentAddress || getIdentifier(req) || 'anonymous').toLowerCase();
+    const paymentFingerprint = x402PaymentHeader
+      ? createHash('sha256').update(x402PaymentHeader).digest('hex').slice(0, 24)
+      : 'unpaid';
+    const scopedIdempotencyKey = idempotencyKey
+      ? `${idempotencySubject}:${idempotencyKey}:${paymentFingerprint}`
+      : null;
+    if (scopedIdempotencyKey) {
+      const cached = idempotencyCache.get(scopedIdempotencyKey);
       if (cached && cached.expiresAt > Date.now()) {
         return NextResponse.json(cached.result, {
           headers: { 'X-Idempotency-Replay': 'true' },
@@ -142,11 +146,26 @@ export async function POST(req: NextRequest): Promise<Response> {
       }
     }
 
-    // Parse and validate request first (for rate limit identifier)
-    const body = await req.json();
-    const validatedRequest = VoiceGenerationRequestSchema.parse(body);
+    // Generation is intentionally limited to resolved provider-catalog voices.
+    // Arbitrary ElevenLabs IDs — especially shared-account clones — must not
+    // become usable merely because the platform API key can access them.
+    // Contributor-owned generation requires an explicit future rights/backend
+    // voice binding; marketplace license purchase alone does not grant it here.
+    const generationLicenseContext = await resolveVoiceLicenseContext(voiceId, req.nextUrl.origin);
+    if (generationLicenseContext.source !== 'platform_catalog') {
+      return NextResponse.json({
+        success: false,
+        error: 'Voice is not available for generation through VOISSS',
+        rightsStatus: generationLicenseContext.source === 'provider_unverified' ? 'unverified' : 'generation_not_enabled',
+      }, { status: 403 });
+    }
 
-    const { text, voiceId, agentAddress, options, archetype, maxDurationMs: requestMaxDurationMs, preview } = validatedRequest;
+    if (preview !== true && !agentAddress) {
+      return NextResponse.json({
+        success: false,
+        error: "agentAddress is required for paid generation requests"
+      }, { status: 400 });
+    }
     // Generation style: caller-specified model/settings win; archetype drives
     // stability/style/speed; free tiers route to flash, paid to v3.
     const generationOptions: GenerationOptions = {
@@ -156,144 +175,31 @@ export async function POST(req: NextRequest): Promise<Response> {
       similarity_boost: options?.similarity_boost,
       audioTags: options?.audioTags,
     };
-    const userAgent = req.headers.get("user-agent") || "unknown";
-    const headers = Object.fromEntries(req.headers.entries());
-
-    // SECURITY LAYER 1: Agent Verification (reverse CAPTCHA)
-    // For previews, we allow a lower confidence threshold or bypass to ensure "magic moment"
-    const agentProof = req.headers.get('X-Agent-Proof');
-    const timestamp = req.headers.get('X-Agent-Timestamp');
-    const verificationService = getAgentVerificationService();
-
-    if (preview === true) {
-      console.log(`✨ Preview request detected: Lowering agent verification barrier for magic moment.`);
-      
-      // Validate payment configuration early
-      if (!process.env.X402_PAY_TO_ADDRESS) {
-        console.warn('⚠️ X402_PAY_TO_ADDRESS not configured — preview will use cost=0 but quote generation may fail');
-      }
-    } else if (agentAddress && agentProof) {
-      const proofResult = await verificationService.verifyAgentProof(agentAddress, agentProof, timestamp || '');
-      if (proofResult.valid) {
-        console.log(`🤖 Agent verification: PASS via wallet proof (agent: ${agentAddress})`);
-      } else {
-        return NextResponse.json({
-          success: false,
-          error: "Agent proof verification failed",
-          details: {
-            reason: proofResult.reason,
-          }
-        }, { status: 403 });
-      }
-    } else if (owsWallet?.signature && owsWallet?.timestamp) {
-      // OWS HTTP Message Signature Verification
-      const proofResult = await verificationService.verifyAgentProof(
-        owsWallet.address, 
-        owsWallet.signature, 
-        owsWallet.timestamp
-      );
-      
-      if (proofResult.valid) {
-        console.log(`🔷 OWS Agent verification: PASS via HTTP Message Signature (agent: ${owsWallet.address})`);
-      } else {
-        console.warn(`🔷 OWS Agent verification: FAIL (${proofResult.reason})`);
-        return NextResponse.json({
-          success: false,
-          error: "OWS signature verification failed",
-          details: {
-            reason: proofResult.reason,
-          }
-        }, { status: 403 });
-      }
-    } else {
-      const verification = verificationService.verifyAgentBehavior({
-        userAgent,
-        headers,
-        payload: body
-      });
-
-      // Strict enforcement for non-preview requests (automated agents)
-      if (verification.confidence < 0.6) {
-        return NextResponse.json({
-          success: false,
-          error: "Agent verification required",
-          details: {
-            reason: verification.reason,
-            confidence: verification.confidence,
-            instructions: {
-              method: "Sign a proof message with your agent wallet and include it in the request headers.",
-              headers: {
-                "X-Agent-Proof": "<wallet_signature>",
-                "X-Agent-Timestamp": "<unix_ms_timestamp>"
-              },
-              messageFormat: "VOISSS-Agent:<your_agent_address_lowercase>:<timestamp_ms>",
-              example: `curl -X POST /api/agents/vocalize -H "X-Agent-Proof: 0x..." -H "X-Agent-Timestamp: ${Date.now()}" -H "Content-Type: application/json" -d '{"text":"hello","voiceId":"...","agentAddress":"0x..."}'`,
-              note: "Timestamp must be within 5 minutes of server time."
-            },
-            challengeEndpoint: "/api/agents/verify"
-          }
-        }, { status: 403 });
-      }
-
-      console.log(`🤖 Agent verification: ${verification.isAgent ? 'PASS' : 'UNCERTAIN'} via behavioral (confidence: ${verification.confidence.toFixed(2)})`);
-    }
-
-    // SECURITY LAYER 2: Comprehensive Security Check
-    const agentId = agentAddress || owsWallet?.address || "anonymous-agent";
+    // Rate limiting and payment verification — not proof that a caller is an
+    // AI agent — are the trust boundaries for generation. Browser clients are
+    // legitimate preview users, so user-agent/content heuristics are not used
+    // as pseudo-identity or security signals.
+    // Browser previews are free, but they must not let callers choose a fresh
+    // or shared pseudo-address to reset/abuse rate-limit state. Use the
+    // verified/payment address for paid traffic and the request identifier
+    // (normally IP) for previews.
+    const effectiveAgentAddress = preview === true
+      ? ""
+      : agentAddress || "";
     // NextRequest.ip was removed in Next 15 — derive from proxy headers.
     const ip =
       req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
       req.headers.get('x-real-ip') ||
       '127.0.0.1';
-    const securityService = getAgentSecurityService();
-    const securityCheck = await securityService.securityCheck({
-      agentId,
-      userAgent,
-      headers,
-      path: req.nextUrl.pathname,
-      method: req.method,
-      payload: body,
-      ip,
-      timing: {
-        requestStart,
-        processingTime: Date.now() - requestStart
-      }
-    });
+    // Pre-verification abuse identity is always request/IP based. A caller
+    // must not be able to mint a fresh rate-limit bucket merely by choosing a
+    // new unproven agentAddress. Once x402 verification succeeds, the payment
+    // sender is separately bound to receipts and exact-payment checks.
+    const agentId = getIdentifier(req) || ip || "anonymous-agent";
+    const agentTier: keyof import('@voisss/shared/services/agent-rate-limiter').AgentTierLimits =
+      effectiveAgentAddress ? 'registered' : 'unregistered';
 
-    // For previews, we use the agent address from the body to determine effective agent address
-    // This is because previews may not have OWS wallets or verified headers
-    const effectiveAgentAddress = owsWallet?.address || agentAddress;
-
-    if (!securityCheck.allowed && preview !== true) {
-      console.warn(`🚨 Security check failed for agent ${agentId}: ${securityCheck.reason}`);
-
-      // Publish security event
-      const eventHub = getAgentEventHub();
-      await eventHub.publish({
-        type: VOISSS_EVENT_TYPES.SECURITY_THREAT_DETECTED,
-        source: 'vocalize-api',
-        data: {
-          agentId,
-          reason: securityCheck.reason,
-          threatLevel: securityCheck.threatLevel,
-          actions: securityCheck.actions
-        },
-        metadata: {
-          priority: securityCheck.threatLevel === 'red' ? 'urgent' : 'high'
-        }
-      });
-
-      return NextResponse.json({
-        success: false,
-        error: securityCheck.reason || 'Security check failed',
-        threatLevel: securityCheck.threatLevel
-      }, { status: 403 });
-    }
-
-    // Determine agent tier based on security profile
-    const agentTier = determineAgentTier(securityCheck.profile, effectiveAgentAddress);
-
-    // SECURITY LAYER 3: Advanced Rate Limiting
+    // Cost- and character-aware rate limiting
     const rateLimiter = getAgentRateLimiter();
     const characterCount = text.length;
     // For rate limiting, we use the base cost (before discounts) to prevent abuse of cheaper rates
@@ -307,18 +213,6 @@ export async function POST(req: NextRequest): Promise<Response> {
     if (!rateLimitCheck.allowed) {
       console.warn(`⏱️ Rate limit exceeded for agent ${agentId}: ${rateLimitCheck.reason}`);
 
-      // Publish rate limit event
-      const eventHub = getAgentEventHub();
-      await eventHub.publish({
-        type: VOISSS_EVENT_TYPES.RATE_LIMIT_EXCEEDED,
-        source: 'vocalize-api',
-        data: {
-          agentId,
-          reason: rateLimitCheck.reason,
-          limits: rateLimitCheck.limits,
-          tier: agentTier
-        }
-      });
 
       return NextResponse.json({
         success: false,
@@ -333,6 +227,15 @@ export async function POST(req: NextRequest): Promise<Response> {
       });
     }
 
+    // Free previews are deliberately short and ephemeral. The 500-character
+    // cap must be enforced server-side as well as in the browser shell.
+    if (preview === true && text.length > 500) {
+      return NextResponse.json({
+        success: false,
+        error: "Preview text is limited to 500 characters"
+      }, { status: 400 });
+    }
+
     // Estimate and validate audio duration
     const estimatedDurationMs = Math.ceil(text.length / CHARS_PER_SECOND) * 1000;
     const maxDurationMs = requestMaxDurationMs ?? AUDIO_CONFIG.MAX_DURATION_MS;
@@ -344,137 +247,19 @@ export async function POST(req: NextRequest): Promise<Response> {
       }, { status: 400 });
     }
 
-    // Publish voice generation started event
-    const eventHub = getAgentEventHub();
-    const recordingId = `voc_${Date.now()}_${generateContentHash(text, voiceId, agentId).slice(0, 8)}`;
+    const recordingId = `voc_${Date.now()}_${generateContentHash(text, voiceId, effectiveAgentAddress || (preview === true ? "preview" : "unpaid")).slice(0, 8)}`;
 
-    await eventHub.publish({
-      type: VOISSS_EVENT_TYPES.VOICE_GENERATION_STARTED,
-      source: 'vocalize-api',
-      data: {
-        recordingId,
-        agentId,
-        characterCount,
-        estimatedDurationMs,
-        voiceId,
-        tier: agentTier
-      }
-    });
-
-    // Get payment quote (this now includes tier-based discounts)
+    // Canonical public metered price. Legacy token discounts are disabled in
+    // the focused x402-only payment router.
     const quote = await paymentRouter.getQuote(effectiveAgentAddress, 'voice_generation', characterCount);
-    let actualCost = quote.estimatedCost;
+    const actualCost = quote.estimatedCost;
 
-    // Apply chain-specific pricing for OWS (Track 1: Agentic Storefronts & Real-World Commerce)
-    // Multi-chain interoperability: Lower rates for cheaper chains like Solana
-    if (owsWallet) {
-      const chainMultiplier = getChainPricingMultiplier(owsWallet.chainId);
-      actualCost = BigInt(Math.floor(Number(actualCost) * chainMultiplier));
-      console.log(`🔷 OWS [${owsWallet.chainName}] ${owsWallet.address.slice(0, 8)}: applying ${chainMultiplier}x multiplier -> ${formatUSDC(actualCost)}`);
-    }
 
-    // Check for payment headers (OWS or x402)
-    const owsPaymentHeader = req.headers.get('X-OWS-Payment');
-    const x402PaymentHeader = req.headers.get('X-PAYMENT');
-    const paymentHeader = owsPaymentHeader || x402PaymentHeader;
+    // x402 payment header was read earlier for scoped idempotency.
+    const paymentHeader = x402PaymentHeader;
 
     if (paymentHeader) {
-      console.log(`[vocalize] Payment attempt detected (${isOWSRequest ? 'OWS' : 'x402'})`);
-      
-      // Handle OWS payment
-    if (isOWSRequest && owsWallet && owsPaymentHeader) {
-      console.log(`[vocalize] Processing OWS payment on ${owsWallet.chainName}`);
-
-      // Demo mode: bypass real payment in development only
-      if (process.env.NODE_ENV !== 'production' && owsPaymentHeader === 'demo_mode_active') {
-        console.log(`[vocalize] 🧪 Demo mode: generating voice for ${owsWallet.address} (development only)`);
-        const response = await generateAndReturnVoice(
-          text,
-          voiceId,
-          effectiveAgentAddress,
-          characterCount,
-          actualCost,
-          `ows-${owsWallet.chainType}`,
-          req,
-          '0x4f2b1c3d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b', // Demo Tx Hash
-          undefined,
-          undefined,
-          recordingId,
-          agentTier,
-          quote.baseCost,
-          quote.discountPercent,
-          owsWallet,
-          generationOptions
-        );
-        return response;
-      }
-
-      // Create payment requirements for verification
-        const owsRequirements = await createOWSPaymentRequirements(
-          owsWallet,
-          actualCost,
-          `Voice generation: ${characterCount} characters (Discount: ${quote.discountPercent}%)`,
-          `${req.nextUrl.origin}/api/agents/vocalize`
-        );
-
-        // Verify OWS payment
-        const owsVerification = await verifyOWSPayment(
-          owsWallet,
-          owsPaymentHeader,
-          actualCost,
-          owsRequirements
-        );
-
-        if (!owsVerification.success) {
-          console.error('[vocalize] OWS payment verification failed:', owsVerification.error);
-          return NextResponse.json({
-            success: false,
-            error: owsVerification.error || 'OWS payment verification failed',
-            details: {
-              method: 'ows',
-              chain: owsWallet.chainName,
-              chainId: owsWallet.chainId,
-              from: owsWallet.address,
-              expectedAmount: actualCost.toString(),
-            }
-          }, { status: 402 });
-        }
-
-        console.log('[vocalize] OWS payment successful, generating voice');
-
-        // Payment successful, generate voice
-        const response = await generateAndReturnVoice(
-          text,
-          voiceId,
-          effectiveAgentAddress,
-          characterCount,
-          actualCost,
-          `ows-${owsWallet.chainType}`,
-          req,
-          owsVerification.txHash,
-          undefined,
-          undefined,
-          recordingId,
-          agentTier,
-          quote.baseCost,
-          quote.discountPercent,
-          owsWallet,
-          generationOptions
-        );
-
-        // Cache successful result for idempotency
-        if (idempotencyKey) {
-          const resultBody = await response.clone().json();
-          if (resultBody.success) {
-            idempotencyCache.set(idempotencyKey, {
-              result: resultBody,
-              expiresAt: Date.now() + IDEMPOTENCY_TTL_MS,
-            });
-          }
-        }
-
-        return response;
-      }
+      console.log('[vocalize] x402 payment attempt detected');
       
       // Handle standard x402 payment
       if (x402PaymentHeader) {
@@ -486,26 +271,72 @@ export async function POST(req: NextRequest): Promise<Response> {
           console.error('[vocalize] Invalid X-PAYMENT header format');
           return NextResponse.json({
             success: false,
-            error: 'Invalid payment header. X-PAYMENT must be JSON (or base64-encoded JSON) matching X402PaymentPayload.',
+            error: 'Invalid payment header. X-PAYMENT must be JSON (or base64-encoded JSON) in the standard x402 wire format or the legacy VOISSS flat format.',
             expectedFormat: {
-              signature: "0x...(EIP-712 TransferWithAuthorization signature)",
-              from: "0x...(your agent address)",
-              to: "0x...(payTo from 402 response)",
-              value: "100",
-              validAfter: "0",
-              validBefore: "9999999999",
-              nonce: "0x...(random 32-byte hex)"
+              x402Version: 1,
+              scheme: "exact",
+              network: "base",
+              payload: {
+                signature: "0x...(EIP-712 TransferWithAuthorization signature)",
+                authorization: {
+                  from: "0x...(your agent address)",
+                  to: "0x...(payTo from 402 response)",
+                  value: "100",
+                  validAfter: "0",
+                  validBefore: "9999999999",
+                  nonce: "0x...(random 32-byte hex)"
+                }
+              }
             }
           }, { status: 400 });
         }
 
-        // Create requirements for verification
+        if (payment.from.toLowerCase() !== effectiveAgentAddress.toLowerCase()) {
+          return NextResponse.json({
+            success: false,
+            error: 'x402 payment sender must match agentAddress. Use the payer/control wallet as agentAddress.',
+            details: { from: payment.from, agentAddress: effectiveAgentAddress },
+          }, { status: 400 });
+        }
+
+        x402AuthorizationLockKey = vocalizeX402AuthorizationLock.keyFor(payment.from, payment.nonce);
+        if (!vocalizeX402AuthorizationLock.tryAcquire(x402AuthorizationLockKey)) {
+          return NextResponse.json({
+            success: false,
+            error: 'This x402 payment authorization is already being processed. Do not sign or send a replacement payment; retry after the in-flight request finishes, or recover a settled receipt by paymentNonce.',
+            code: 'PAYMENT_AUTHORIZATION_IN_FLIGHT',
+          }, { status: 409 });
+        }
+
+        // Durable payment-nonce replay recovery. Verification alone does not
+        // consume the nonce, so without this check a retried authorization can
+        // pass verification, incur paid provider generation, and only then fail
+        // settlement because the nonce was already used. A settled receipt is
+        // the canonical recovery artifact across serverless restarts.
+        const priorReceipts = await listLicenseReceipts({
+          paymentNonce: payment.nonce,
+          licenseeAddress: payment.from,
+          limit: 1,
+        });
+        const priorReceipt = priorReceipts.find((receipt) =>
+          receipt.payment.paymentNonce?.toLowerCase() === payment.nonce.toLowerCase() &&
+          receipt.payment.payer?.toLowerCase() === payment.from.toLowerCase()
+        );
+        if (priorReceipt) {
+          console.log('[vocalize] returning settled receipt for x402 payment nonce replay');
+          return responseFromSettledReceipt(priorReceipt, req.nextUrl.origin);
+        }
+
+        // Create requirements for verification. A missing recipient is a
+        // service configuration failure, not a payer error.
+        const x402PayTo = process.env.X402_PAY_TO_ADDRESS?.trim();
+        if (!x402PayTo) return x402PayToNotConfiguredResponse();
         const x402Client = (await import('@voisss/shared')).getX402Client();
         const requirements = x402Client.createRequirements(
           `${req.nextUrl.origin}/api/agents/vocalize`,
           actualCost,
-          process.env.X402_PAY_TO_ADDRESS || '',
-          `Voice generation: ${characterCount} characters (Discount: ${quote.discountPercent}%)`
+          x402PayTo,
+          `Voice generation: ${characterCount} characters`
         );
 
         console.log('[vocalize] Verifying x402 payment:', {
@@ -515,8 +346,10 @@ export async function POST(req: NextRequest): Promise<Response> {
           expectedValue: actualCost.toString(),
         });
 
-        // Process x402 payment
-        const paymentResult = await paymentRouter.processX402Payment(
+        // Verify the x402 authorization before doing paid generation work. It is
+        // settled inside generateAndReturnVoice only after generation and storage
+        // succeed, immediately before the output is exposed.
+        const paymentResult = await paymentRouter.verifyX402Payment(
           effectiveAgentAddress,
           'voice_generation',
           characterCount,
@@ -539,7 +372,14 @@ export async function POST(req: NextRequest): Promise<Response> {
           }, { status: 402 });
         }
 
-        console.log('[vocalize] x402 payment successful, generating voice');
+        console.log('[vocalize] x402 payment authorization verified, generating voice');
+
+        // Bind the receipt to the payer+authorization nonce. If the response is
+        // lost after settlement, the payer can recover the artifact through
+        // /api/licenses/receipts?paymentNonce=... instead of repaying blindly.
+        const paymentReceiptId = `licrcpt_x402_${createHash('sha256')
+          .update(`${payment.from.toLowerCase()}:${payment.nonce.toLowerCase()}`)
+          .digest('hex')}`;
 
         // Payment successful, generate voice
         const response = await generateAndReturnVoice(
@@ -550,22 +390,38 @@ export async function POST(req: NextRequest): Promise<Response> {
           paymentResult.cost,
           'x402',
           req,
-          paymentResult.txHash,
+          undefined,
           undefined,
           undefined,
           recordingId,
           agentTier,
           paymentResult.baseCost,
           paymentResult.discountApplied,
-          undefined,
-          generationOptions
+          generationOptions,
+          payment.from,
+          payment.nonce,
+          paymentReceiptId,
+          async () => {
+            const settlement = await paymentRouter.settleX402Payment(
+              effectiveAgentAddress,
+              'voice_generation',
+              characterCount,
+              payment,
+              requirements
+            );
+            return {
+              success: settlement.success,
+              txHash: settlement.txHash,
+              error: settlement.error,
+            };
+          }
         );
 
         // Cache successful result for idempotency
-        if (idempotencyKey) {
+        if (scopedIdempotencyKey) {
           const resultBody = await response.clone().json();
           if (resultBody.success) {
-            idempotencyCache.set(idempotencyKey, {
+            idempotencyCache.set(scopedIdempotencyKey!, {
               result: resultBody,
               expiresAt: Date.now() + IDEMPOTENCY_TTL_MS,
             });
@@ -576,79 +432,6 @@ export async function POST(req: NextRequest): Promise<Response> {
       }
     }
 
-    // Runtime — Dynamic agentic wallet: server signs the x402 payment so the
-    // agent "decides and pays" without a human in the loop. Opt-in via header
-    // X-DYNAMIC-WALLET: 1 (uses effectiveAgentAddress). Trace:
-    // PaymentRouter.processDynamicPayment -> DynamicWalletService.signX402Authorization
-    // -> X402Client.verifyPayment (CDP facilitator).
-    // See: https://www.dynamic.xyz/docs/overview/agents/agent-payments
-    const useDynamicWallet = req.headers.get('X-DYNAMIC-WALLET') || req.headers.get('X-DYNAMIC-AGENT-PAY');
-    if (useDynamicWallet && effectiveAgentAddress) {
-      // Don't double-pay if the client already sent X-PAYMENT
-      if (!x402PaymentHeader && !owsPaymentHeader) {
-        try {
-          const x402ClientDyn = (await import('@voisss/shared')).getX402Client();
-          const payTo = process.env.X402_PAY_TO_ADDRESS || '';
-          if (!payTo) {
-            return NextResponse.json({ success: false, error: 'X402_PAY_TO_ADDRESS not configured — dynamic payment cannot settle' }, { status: 503 });
-          }
-          const dynRequirements = x402ClientDyn.createRequirements(
-            `${req.nextUrl.origin}/api/agents/vocalize`,
-            actualCost,
-            payTo,
-            `Voice generation: ${characterCount} characters (Dynamic agentic wallet, discount ${quote.discountPercent}%)`
-          );
-          const dynResult = await paymentRouter.processDynamicPayment(
-            effectiveAgentAddress,
-            'voice_generation',
-            characterCount,
-            dynRequirements
-          );
-          if (dynResult.success) {
-            console.log('[vocalize] ✅ Dynamic wallet payment verified (server-signed x402):', { method: dynResult.method, txHash: dynResult.txHash });
-            const response = await generateAndReturnVoice(
-              text,
-              voiceId,
-              effectiveAgentAddress,
-              characterCount,
-              dynResult.cost,
-              'dynamic',
-              req,
-              dynResult.txHash,
-              undefined,
-              undefined,
-              recordingId,
-              agentTier,
-              dynResult.baseCost,
-              dynResult.discountApplied !== undefined ? Math.round(dynResult.discountApplied * 100) : quote.discountPercent,
-              owsWallet || undefined,
-              generationOptions
-            );
-            if (idempotencyKey) {
-              const resultBody = await response.clone().json();
-              if (resultBody.success) idempotencyCache.set(idempotencyKey, { result: resultBody, expiresAt: Date.now() + IDEMPOTENCY_TTL_MS });
-            }
-            return response;
-          }
-          // If Dynamic is not configured, fall through to normal 402 — but surface a hint in dev
-          console.warn('[vocalize] Dynamic wallet payment failed, falling through to 402:', dynResult.error);
-          if (process.env.NODE_ENV !== 'production') {
-            // In dev, surface the error so the builder knows to set env
-            const isMissingConfig = dynResult.error?.includes('not configured') || dynResult.error?.includes('not installed');
-            if (isMissingConfig) {
-              return NextResponse.json({
-                success: false,
-                error: dynResult.error,
-                hint: 'Set DYNAMIC_API_TOKEN + DYNAMIC_ENVIRONMENT_ID (MPC) or DYNAMIC_WALLET_PRIVATE_KEY (EOA fallback) — or remove X-DYNAMIC-WALLET header to use normal x402/credits flow.',
-                docs: 'https://www.dynamic.xyz/docs/node/wallets/server-wallets/overview',
-              }, { status: 503 });
-            }
-          }
-        } catch (dynErr) {
-          console.warn('[vocalize] Dynamic wallet branch error, falling through:', dynErr);
-        }
-      }
-    }
 
     // No payment header - check if we can process without x402
     if (preview === true) {
@@ -690,15 +473,14 @@ export async function POST(req: NextRequest): Promise<Response> {
           agentTier,
           paymentResult.baseCost,
           paymentResult.discountApplied,
-          owsWallet || undefined,
           generationOptions
         );
 
         // Cache successful result for idempotency
-        if (idempotencyKey) {
+        if (scopedIdempotencyKey) {
           const resultBody = await response.clone().json();
           if (resultBody.success) {
-            idempotencyCache.set(idempotencyKey, {
+            idempotencyCache.set(scopedIdempotencyKey!, {
               result: resultBody,
               expiresAt: Date.now() + IDEMPOTENCY_TTL_MS,
             });
@@ -717,26 +499,15 @@ export async function POST(req: NextRequest): Promise<Response> {
       }
     }
 
-    // Return 402 Payment Required
-    // If OWS wallet detected, return OWS-specific payment requirements
-    if (isOWSRequest && owsWallet) {
-      const owsRequirements = await createOWSPaymentRequirements(
-        owsWallet,
-        actualCost,
-        `Voice generation: ${characterCount} characters (Discount: ${quote.discountPercent}%)`,
-        `${req.nextUrl.origin}/api/agents/vocalize`
-      );
-
-      return createOWSPaymentResponse(owsWallet, owsRequirements) as NextResponse<VocalizeResponse>;
-    }
-
-    // Otherwise return standard x402 payment requirements
+    // Return standard x402 payment requirements.
+    const x402PayTo = process.env.X402_PAY_TO_ADDRESS?.trim();
+    if (!x402PayTo) return x402PayToNotConfiguredResponse();
     const x402Client = (await import('@voisss/shared')).getX402Client();
     const requirements = x402Client.createRequirements(
       `${req.nextUrl.origin}/api/agents/vocalize`,
       actualCost,
-      process.env.X402_PAY_TO_ADDRESS || '',
-      `Voice generation: ${characterCount} characters (Discount: ${quote.discountPercent}%)`
+      x402PayTo,
+      `Voice generation: ${characterCount} characters`
     );
 
     return createPaymentRequiredResponse(requirements) as NextResponse<VocalizeResponse>;
@@ -745,23 +516,6 @@ export async function POST(req: NextRequest): Promise<Response> {
   } catch (error: unknown) {
     console.error("Vocalize API error:", error);
 
-    // Publish error event
-    try {
-      const eventHub = getAgentEventHub();
-      await eventHub.publish({
-        type: VOISSS_EVENT_TYPES.VOICE_GENERATION_FAILED,
-        source: 'vocalize-api',
-        data: {
-          error: error instanceof Error ? error.message : 'Unknown error',
-          timestamp: Date.now()
-        },
-        metadata: {
-          priority: 'high'
-        }
-      });
-    } catch (eventError) {
-      console.error('Failed to publish error event:', eventError);
-    }
 
     // Handle Zod validation errors
     if (error && typeof error === 'object' && 'issues' in error) {
@@ -776,6 +530,10 @@ export async function POST(req: NextRequest): Promise<Response> {
       success: false,
       error: error instanceof Error ? error.message : "Internal server error"
     }, { status: 500 });
+  } finally {
+    if (x402AuthorizationLockKey) {
+      vocalizeX402AuthorizationLock.release(x402AuthorizationLockKey);
+    }
   }
 }
 
@@ -834,24 +592,6 @@ async function streamPreviewVoice(
   const agentId = agentAddress || getIdentifier(req);
   const finalRecordingId = recordingId || `voc_${Date.now()}_${generateContentHash(text, voiceId, agentId).slice(0, 8)}`;
 
-  try {
-    await getAgentEventHub().publish({
-      type: VOISSS_EVENT_TYPES.VOICE_GENERATION_COMPLETED,
-      source: 'vocalize-api',
-      data: {
-        recordingId: finalRecordingId,
-        agentId,
-        characterCount,
-        cost: '0',
-        paymentMethod: 'preview',
-        voiceId,
-        isTemporary: true,
-      },
-      metadata: { priority: 'low', tags: ['voice-generation', 'preview', 'stream'] },
-    });
-  } catch (e) {
-    console.warn('[vocalize] preview event publish failed:', e);
-  }
 
   return new Response(ttsResponse.body, {
     status: 200,
@@ -860,6 +600,57 @@ async function streamPreviewVoice(
       'Cache-Control': 'no-store',
       'X-Voisss-Model': model,
       'X-Voisss-Recording-Id': finalRecordingId,
+    },
+  });
+}
+
+function x402PayToNotConfiguredResponse(): NextResponse<VocalizeResponse> {
+  return NextResponse.json({
+    success: false,
+    error: 'Paid generation is unavailable because X402_PAY_TO_ADDRESS is not configured. No payment was verified or settled.',
+  }, { status: 503 });
+}
+
+/**
+ * Reconstruct the paid-generation response from a settled license receipt.
+ * x402 verification does not consume an authorization nonce; settlement does.
+ * Checking the durable receipt store before provider generation prevents a
+ * retry/serverless restart from burning ElevenLabs spend merely to fail at
+ * settlement with "nonce already used".
+ */
+function responseFromSettledReceipt(
+  receipt: VoiceLicenseReceipt,
+  origin: string
+): NextResponse<VocalizeResponse> {
+  const costUnits = BigInt(receipt.payment.costUnits);
+  const manifestUri = receipt.license.manifestUri ||
+    `${origin}/api/licenses/manifest?voiceId=${encodeURIComponent(receipt.voice.requestedVoiceId || receipt.voice.id)}`;
+
+  return NextResponse.json({
+    success: true,
+    data: {
+      audioUrl: receipt.usage.output.audioUrl,
+      contentHash: receipt.usage.output.legacyContentHash || receipt.usage.output.audioSha256,
+      cost: formatUSDC(costUnits),
+      costAtomicUsdc: receipt.payment.costUnits,
+      baseCostAtomicUsdc: receipt.payment.costUnits,
+      characterCount: receipt.usage.characterCount,
+      paymentMethod: receipt.payment.method,
+      model: receipt.usage.model,
+      recordingId: receipt.usage.recordingId,
+      ...(receipt.usage.output.ipfsHash && { ipfsHash: receipt.usage.output.ipfsHash }),
+      ...(receipt.payment.txHash && { txHash: receipt.payment.txHash }),
+      license: {
+        manifestHash: receipt.license.manifestHash,
+        manifestUri,
+        manifest: receipt.license.manifest,
+        receipt,
+      },
+      reusedPaymentNonce: true,
+    },
+  }, {
+    headers: {
+      'X-Payment-Nonce-Replay': 'true',
     },
   });
 }
@@ -882,28 +673,19 @@ async function generateAndReturnVoice(
   agentTier?: keyof import('@voisss/shared/services/agent-rate-limiter').AgentTierLimits,
   baseCost?: bigint,
   discountApplied?: number,
-  owsWallet?: OWSWalletInfo,
-  generationOptions?: GenerationOptions
+  generationOptions?: GenerationOptions,
+  payerAddress?: string,
+  paymentNonce?: string,
+  paymentReceiptId?: string,
+  settlePayment?: () => Promise<{ success: boolean; txHash?: string; error?: string }>
 ): Promise<NextResponse<VocalizeResponse>> {
   const agentId = agentAddress || getIdentifier(req);
-  const eventHub = getAgentEventHub();
+  const licenseContextPromise = resolveVoiceLicenseContext(voiceId, req.nextUrl.origin);
 
   try {
     // Validate API key
     const apiKey = process.env.ELEVENLABS_API_KEY;
     if (!apiKey) {
-      await eventHub.publish({
-        type: VOISSS_EVENT_TYPES.VOICE_GENERATION_FAILED,
-        source: 'vocalize-api',
-        data: {
-          recordingId,
-          agentId,
-          error: 'Voice service not configured',
-          characterCount
-        },
-        metadata: { priority: 'high' }
-      });
-
       return NextResponse.json({
         success: false,
         error: "Voice service not configured"
@@ -963,21 +745,6 @@ async function generateAndReturnVoice(
         userFriendlyMessage = "Invalid voice ID or text content.";
       }
 
-      // Publish failure event
-      await eventHub.publish({
-        type: VOISSS_EVENT_TYPES.VOICE_GENERATION_FAILED,
-        source: 'vocalize-api',
-        data: {
-          recordingId,
-          agentId,
-          error: userFriendlyMessage,
-          characterCount,
-          voiceId,
-          elevenlabsStatus: ttsResponse.status
-        },
-        metadata: { priority: 'high' }
-      });
-
       return NextResponse.json({
         success: false,
         error: userFriendlyMessage
@@ -986,6 +753,7 @@ async function generateAndReturnVoice(
 
     // Get audio data
     const audioBuffer = await ttsResponse.arrayBuffer();
+    const audioSha256 = await sha256Hex(new Uint8Array(audioBuffer));
 
     // Generate content hash
     const contentHash = generateContentHash(text, voiceId, agentId);
@@ -994,16 +762,16 @@ async function generateAndReturnVoice(
     // Upload to IPFS with robust retry logic and fallback providers
     let audioUrl: string;
     let ipfsHash: string | undefined;
-    let isTemporary = false;
 
     try {
       // Use robust IPFS service with retry logic and fallbacks
       const { createRobustIPFSService } = await import('@voisss/shared/services/ipfs-service');
       const robustIpfsService = createRobustIPFSService();
 
-      // Get fallback providers
-      const fallbackProviders = (robustIpfsService as any).getFallbackProviders?.() || [];
-
+      // Fallback provider credentials are not interchangeable across IPFS
+      // vendors. Paid generation therefore uses only the explicitly configured
+      // provider; a failed durable upload returns 503 before settlement rather
+      // than silently writing to the wrong credential/account.
       const uploadResult = await robustIpfsService.uploadAudio(
         Buffer.from(audioBuffer),
         {
@@ -1014,7 +782,7 @@ async function generateAndReturnVoice(
         {
           maxRetries: 3,
           retryDelay: 1000,
-          fallbackProviders,
+          fallbackProviders: [],
         }
       );
 
@@ -1024,59 +792,89 @@ async function generateAndReturnVoice(
       console.log(`✅ IPFS upload successful: ${ipfsHash}`);
 
     } catch (uploadError) {
-      console.error("🚨 All IPFS upload attempts failed:", uploadError);
+      console.error("🚨 All IPFS upload attempts failed; withholding paid output before settlement:", uploadError);
 
-      // Store temporarily and return temp URL instead of base64
-      try {
-        const { getTempAudioStorage } = await import('@voisss/shared/services/temp-audio-storage');
-        const tempStorage = getTempAudioStorage();
+      // Paid generation must not charge for a process-local temporary URL that
+      // can disappear with the serverless instance. Verification did not move
+      // funds, and settlement below is never attempted on this path; the
+      // platform absorbs the failed generation/storage attempt rather than
+      // exposing non-durable paid output.
+      return NextResponse.json({
+        success: false,
+        error: "Audio generation succeeded but durable storage failed. You have not been charged by VOISSS; retry after storage is configured or healthy.",
+      }, { status: 503 });
+    }
 
-        const tempId = await tempStorage.storeTemporarily(
-          Buffer.from(audioBuffer),
-          {
-            filename: `${finalRecordingId}.mp3`,
-            mimeType: 'audio/mpeg',
-            duration: Math.ceil(text.length / 2.5),
-            recordingId: finalRecordingId,
-            agentAddress: agentId,
-            contentHash,
-          }
-        );
-
-        // Generate temporary URL
-        audioUrl = tempStorage.generateTempUrl(tempId, req.nextUrl.origin);
-        isTemporary = true;
-
-        console.log(`📁 Audio stored temporarily: ${tempId}`);
-        console.log(`🔄 Will retry IPFS upload in background`);
-
-        // TODO: Trigger background retry job here
-        // This could be a queue job, webhook, or scheduled task
-
-      } catch (tempError) {
-        console.error("🚨 Failed to store audio temporarily:", tempError);
-
-        // Publish failure event
-        await eventHub.publish({
-          type: VOISSS_EVENT_TYPES.VOICE_GENERATION_FAILED,
-          source: 'vocalize-api',
-          data: {
-            recordingId: finalRecordingId,
-            agentId,
-            error: 'Storage failed',
-            characterCount,
-            voiceId
-          },
-          metadata: { priority: 'high' }
-        });
-
-        // Last resort: return error instead of base64
+    // Payment settlement happens only after generation and storage succeed.
+    // Verification alone does not transfer USDC or consume the authorization
+    // nonce; if settlement fails, the generated output must not be exposed.
+    let finalTxHash = txHash;
+    if (settlePayment) {
+      const settlement = await settlePayment();
+      if (!settlement.success || !settlement.txHash) {
+        console.error('[vocalize] x402 settlement failed after generation; withholding paid output:', settlement.error);
         return NextResponse.json({
           success: false,
-          error: "Audio generation succeeded but storage failed. Please try again.",
-          details: "Both IPFS upload and temporary storage failed"
-        }, { status: 503 }); // Service Unavailable
+          error: settlement.error || 'Payment settlement failed. You have not been charged by VOISSS; retry with a fresh x402 authorization.',
+        }, { status: 402 });
       }
+      finalTxHash = settlement.txHash;
+    }
+
+    let licenseErrorMessage: string | undefined;
+    let licenseEvidence:
+      | {
+          manifestHash: string;
+          manifestUri: string;
+          manifest: Awaited<ReturnType<typeof buildVoiceLicenseManifestBundle>>['manifest'];
+          receipt: Awaited<ReturnType<typeof createVoiceLicenseReceipt>>;
+        }
+      | undefined;
+
+    try {
+      const licenseContext = await licenseContextPromise;
+      const manifestUri = `${req.nextUrl.origin}/api/licenses/manifest?voiceId=${encodeURIComponent(voiceId)}`;
+      const { manifest, manifestHash } = await buildVoiceLicenseManifestBundle(licenseContext, { manifestUri });
+      const draftReceipt = await createVoiceLicenseReceipt({
+        ...(paymentReceiptId && { receiptId: paymentReceiptId }),
+        context: licenseContext,
+        manifest,
+        manifestHash,
+        manifestUri,
+        requestedVoiceId: voiceId,
+        licenseeAddress: agentAddress || payerAddress,
+        agentId: req.headers.get('X-Agent-ID')?.trim().slice(0, 128) || undefined,
+        characterCount,
+        recordingId: finalRecordingId,
+        model,
+        output: {
+          audioUrl,
+          audioSha256,
+          ...(ipfsHash && { ipfsHash }),
+          legacyContentHash: contentHash,
+        },
+        payment: {
+          method: paymentMethod,
+          costUnits: cost.toString(),
+          ...(finalTxHash && { txHash: finalTxHash }),
+          ...((payerAddress || agentAddress) && { payer: payerAddress || agentAddress }),
+          ...(process.env.X402_PAY_TO_ADDRESS && { payee: process.env.X402_PAY_TO_ADDRESS }),
+          ...(paymentNonce && { paymentNonce }),
+        },
+      });
+      const receiptUri = `${req.nextUrl.origin}/api/licenses/receipts?receiptId=${encodeURIComponent(draftReceipt.receiptId)}`;
+      const receiptStorage = await saveLicenseReceipt(draftReceipt, receiptUri);
+      const receipt = finalizeVoiceLicenseReceiptStorage(draftReceipt, receiptStorage, receiptUri);
+
+      licenseEvidence = {
+        manifestHash,
+        manifestUri,
+        manifest,
+        receipt,
+      };
+    } catch (licenseError) {
+      licenseErrorMessage = licenseError instanceof Error ? licenseError.message : String(licenseError);
+      console.warn('[vocalize] license receipt generation failed; continuing with audio response:', licenseError);
     }
 
     // Log the successful generation
@@ -1087,45 +885,9 @@ async function generateAndReturnVoice(
       model,
       voiceId,
       contentHash,
-      ipfsHash: ipfsHash || 'temporary',
-      isTemporary,
+      ipfsHash,
       tier: agentTier,
       discount: discountApplied ? `${Math.floor(discountApplied * 100)}%` : 'none',
-      ...(owsWallet && {
-        owsChain: owsWallet.chainName,
-        owsChainId: owsWallet.chainId,
-      }),
-    });
-
-    // Publish success event
-    await eventHub.publish({
-      type: VOISSS_EVENT_TYPES.VOICE_GENERATION_COMPLETED,
-      source: 'vocalize-api',
-      data: {
-        recordingId: finalRecordingId,
-        agentId,
-        audioUrl,
-        contentHash,
-        characterCount,
-        cost: cost.toString(),
-        baseCost: baseCost?.toString(),
-        discountApplied,
-        paymentMethod,
-        voiceId,
-        tier: agentTier,
-        ...(ipfsHash && { ipfsHash }),
-        ...(isTemporary && { isTemporary: true }),
-        ...(txHash && { txHash }),
-        ...(owsWallet && {
-          owsChain: owsWallet.chainName,
-          owsChainId: owsWallet.chainId,
-          owsChainType: owsWallet.chainType,
-        }),
-      },
-      metadata: {
-        priority: 'normal',
-        tags: ['voice-generation', 'success', ...(owsWallet ? ['ows-payment'] : [])],
-      }
     });
 
     const result = {
@@ -1134,31 +896,33 @@ async function generateAndReturnVoice(
         audioUrl,
         contentHash,
         cost: formatUSDC(cost),
-        costWei: cost.toString(),
+        costAtomicUsdc: cost.toString(),
         baseCost: baseCost ? formatUSDC(baseCost) : undefined,
-        baseCostWei: baseCost?.toString(),
+        baseCostAtomicUsdc: baseCost?.toString(),
         discountApplied,
         characterCount,
         paymentMethod,
         model,
         recordingId: finalRecordingId,
         ...(ipfsHash && { ipfsHash }),
-        ...(isTemporary && {
-          isTemporary: true,
-          note: "Audio is temporarily stored. IPFS upload will be retried in background."
+        ...(finalTxHash && { txHash: finalTxHash }),
+        ...(licenseEvidence && {
+          license: {
+            manifestHash: licenseEvidence.manifestHash,
+            manifestUri: licenseEvidence.manifestUri,
+            manifest: licenseEvidence.manifest,
+            receipt: licenseEvidence.receipt,
+          },
         }),
-        ...(txHash && { txHash }),
+        ...(licenseErrorMessage && {
+          licenseError: 'Audio generation succeeded, but license evidence generation failed. Do not treat this output as rights-cleared until license evidence is regenerated or verified.',
+        }),
         ...(remainingCredits !== undefined && { 
           creditBalance: formatUSDC(remainingCredits),
-          creditBalanceWei: remainingCredits.toString() 
+          creditBalanceAtomicUsdc: remainingCredits.toString()
         }),
         ...(tier && { tier }),
         ...(agentTier && { agentTier }),
-        ...(owsWallet && {
-          owsChain: owsWallet.chainName,
-          owsChainId: owsWallet.chainId,
-          owsChainType: owsWallet.chainType,
-        }),
       }
     };
 
@@ -1166,20 +930,6 @@ async function generateAndReturnVoice(
 
   } catch (error) {
     console.error("Voice generation error:", error);
-
-    // Publish failure event
-    await eventHub.publish({
-      type: VOISSS_EVENT_TYPES.VOICE_GENERATION_FAILED,
-      source: 'vocalize-api',
-      data: {
-        recordingId,
-        agentId,
-        error: error instanceof Error ? error.message : 'Unknown error',
-        characterCount,
-        voiceId
-      },
-      metadata: { priority: 'high' }
-    });
 
     return NextResponse.json({
       success: false,
@@ -1210,24 +960,31 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     const sampleChars = 1000;
     const quote = await paymentRouter.getQuote(agentAddress, 'voice_generation', sampleChars);
 
-    // Get credit balance
-    const creditBalance = await paymentRouter.getCreditBalance(agentAddress);
+    // Credit state is exposed only for the explicit local-development escape hatch.
+    const creditBalance = devCreditsEnabled()
+      ? await paymentRouter.getCreditBalance(agentAddress)
+      : 0n;
 
     return NextResponse.json({
       success: true,
       data: {
         agentAddress,
-        creditBalance: formatUSDC(creditBalance),
-        creditBalanceWei: creditBalance.toString(),
-        currentTier: quote.currentTier,
+        pricingMode: devCreditsEnabled() ? 'ephemeral_dev_credits_or_x402' : 'x402_only',
+        costUnit: 'atomic_usdc',
+        ...(devCreditsEnabled()
+          ? {
+              creditBalance: formatUSDC(creditBalance),
+              creditBalanceAtomicUsdc: creditBalance.toString(),
+              creditCustody: 'ephemeral_dev_memory',
+            }
+          : {}),
         costPerCharacter: formatUSDC(SERVICE_COSTS.voice_generation.unitCost || 0n),
-        costPerCharacterWei: (SERVICE_COSTS.voice_generation.unitCost || 0n).toString(),
+        costPerCharacterAtomicUsdc: (SERVICE_COSTS.voice_generation.unitCost || 0n).toString(),
         sampleCost: {
           characters: sampleChars,
           baseUsdc: formatUSDC(quote.baseCost),
           usdc: formatUSDC(quote.estimatedCost),
-          discountPercent: quote.discountPercent,
-          wei: quote.estimatedCost.toString(),
+          atomicUsdc: quote.estimatedCost.toString(),
           formatted: formatUSDC(quote.estimatedCost),
         },
         availablePaymentMethods: quote.availableMethods,
@@ -1248,32 +1005,6 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
 function generateContentHash(text: string, voiceId: string, agentAddress: string): string {
   const data = `${text}:${voiceId}:${agentAddress}:${Date.now()}`;
   return createHash('sha256').update(data).digest('hex');
-}
-
-/**
- * Determine agent tier based on security profile and address
- */
-function determineAgentTier(
-  profile: import('@voisss/shared/services/agent-security').AgentSecurityProfile,
-  agentAddress?: string
-): keyof import('@voisss/shared/services/agent-rate-limiter').AgentTierLimits {
-  // Premium tier: High trust score and reputation
-  if (profile.trustScore >= 80 && profile.reputation >= 800) {
-    return 'premium';
-  }
-
-  // Verified tier: Good trust score and reputation
-  if (profile.trustScore >= 60 && profile.reputation >= 400) {
-    return 'verified';
-  }
-
-  // Registered tier: Has wallet address
-  if (agentAddress && /^0x[a-fA-F0-9]{40}$/.test(agentAddress)) {
-    return 'registered';
-  }
-
-  // Default to unregistered
-  return 'unregistered';
 }
 
 // Export supported HTTP methods

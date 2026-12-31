@@ -1192,7 +1192,7 @@ body:has(.lr-shell) {
   white-space: pre;
 }
 
-/* Matching-engine benchmark (/benchmarks) — dark lab surface. */
+/* Retired matching-engine benchmark notice (/benchmarks) — kept only so the retirement page remains styled. */
 
 .lr-bench-brief {
   width: 100%;
