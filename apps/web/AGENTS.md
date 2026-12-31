@@ -29,6 +29,14 @@ path-splits traffic: backend routes (`/api/voices`, `/api/transform`,
 `voisss-web` Cloudflare Worker. Config: `/etc/nginx/sites-available/voisss`
 on snel-bot (backup: `voisss.bak-20261014-precf`).
 
+- Production Cloudflare account: `thepapajams@gmail.com`
+  (`e429caf3be440af059feb2955ea660cf`). Do not deploy while Wrangler OAuth is
+  logged into another account; a same-named empty Worker can be created in the
+  wrong account. Preferred local agent/CI auth is an account-owned
+  `CLOUDFLARE_API_TOKEN` in gitignored `apps/web/.env.local`, scoped to the
+  `voisss-web` Worker. The token created as
+  `voisss-workers-deploy-devin-2026-12` expires on 2027-03-31; rotate it before
+  then and never commit the token value.
 - Worker config: `cloudflare.config.ts` (deployed via `pnpm deploy:vinext`
   / `vinext-cloudflare deploy`, which uses the `cf` CLI).
 - Secrets: `npx wrangler secret put <NAME> --name voisss-web`. **Caveat:**

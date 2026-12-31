@@ -210,13 +210,19 @@ The HTTP route shapes are intentionally preserved, but the chain-backed semantic
 - Reads filter on actual system ownership (`$owner`) and sort newest-first by the indexed `createdAt` attribute.
 - The migration preserves the previous mutability model. Rabdi also supports immutable `readonly` creation flags; enabling them is a separate product decision because it changes whether owners can revise evidence attributes after archiving.
 
-Before production use:
+Production rollout status as of 2026-12-31:
 
-1. Create an Arkiv RPC access key and configure `ARKIV_ACCESS_KEY` in the web app's server runtime.
-2. Confirm the server wallet controlled by `ARKIV_PRIVATE_KEY` has Rabdi testnet tGLM.
-3. Deploy the migrated app, then write one authenticated smoke-test insight through the Studio UI.
-4. Verify the entity and ownership transaction in the Rabdi explorer, then confirm it appears in the in-app evidence archive.
-5. Decide whether future evidence entities should use `readonly` creation flags for stronger tamper evidence.
+- `ARKIV_ACCESS_KEY` and the funded writer `ARKIV_PRIVATE_KEY` are configured on the production `voisss-web` Worker.
+- The Rabdi migration is deployed; `/api/health` reports `network: "rabdi-testnet"`, `chainId: 7794095`, and `accessKeyConfigured: true`.
+- The production read path was verified through `/api/arkiv/query`; unauthenticated writes correctly return 401.
+- Service-level Rabdi writes, ownership transfer, batch certificate linkage, and typed reads were smoke-tested before deployment with short-lived test entities.
+
+Before relying on contributor-facing evidence:
+
+1. Write one authenticated smoke-test insight through the Studio UI.
+2. Verify the entity and ownership transaction in the Rabdi explorer, then confirm it appears in the in-app evidence archive.
+3. Add renewal UX or automation before treating the archive as long-lived evidence; initial Rabdi lifetimes are capped at about 182 days.
+4. Decide whether future evidence entities should use `readonly` creation flags for stronger tamper evidence.
 
 ## Related Docs
 
