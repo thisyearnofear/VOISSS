@@ -34,6 +34,9 @@ interface StudioInsightsPanelProps {
   }) => void;
   isVisible: boolean;
   ownerAddress?: string | null;
+  isAuthenticated: boolean;
+  isAuthenticating?: boolean;
+  onRequireAuth: () => Promise<void>;
 }
 
 interface HumanityCertificate {
@@ -124,6 +127,9 @@ export default function StudioInsightsPanel({
   onApplyInsights,
   isVisible,
   ownerAddress,
+  isAuthenticated,
+  isAuthenticating = false,
+  onRequireAuth,
 }: StudioInsightsPanelProps) {
   const [isLoading, setIsLoading] = useState(false);
   const [insights, setInsights] = useState<InsightsData | null>(null);
@@ -145,7 +151,17 @@ export default function StudioInsightsPanel({
   const [archiveIdempotencyKey, setArchiveIdempotencyKey] = useState<string | null>(null);
 
   const handleGenerateInsights = useCallback(async () => {
-    if (!audioBlob) return;
+    if (!audioBlob || isAuthenticating) return;
+
+    if (!isAuthenticated) {
+      setError(null);
+      try {
+        await onRequireAuth();
+      } catch {
+        setError("Wallet sign-in is required before analyzing contributor audio.");
+        return;
+      }
+    }
 
     setIsLoading(true);
     setError(null);
@@ -263,7 +279,7 @@ export default function StudioInsightsPanel({
     } finally {
       setIsLoading(false);
     }
-  }, [audioBlob, transcript]);
+  }, [audioBlob, transcript, isAuthenticated, isAuthenticating, onRequireAuth]);
 
   if (!isVisible) return null;
 
@@ -284,6 +300,7 @@ export default function StudioInsightsPanel({
     if (
       !insights ||
       !ownerAddress ||
+      !isAuthenticated ||
       arkivSaveStatus === "saving" ||
       !archiveConsentChecked
     ) {
@@ -360,18 +377,18 @@ export default function StudioInsightsPanel({
         {!insights && (
           <button
             onClick={handleGenerateInsights}
-            disabled={isLoading || !audioBlob}
+            disabled={isLoading || isAuthenticating || !audioBlob}
             className="flex min-h-11 items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white text-sm font-bold rounded-xl transition-all shadow-lg active:scale-95 disabled:opacity-30 disabled:cursor-not-allowed group"
           >
-            {isLoading ? (
+            {isLoading || isAuthenticating ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin" />
-                Analyzing...
+                {isAuthenticating ? "Waiting for wallet sign-in..." : "Analyzing..."}
               </>
             ) : (
               <>
                 <Zap className="w-4 h-4 group-hover:animate-pulse" />
-                Analyze active version
+                {isAuthenticated ? "Analyze active version" : "Sign in & analyze"}
               </>
             )}
           </button>
@@ -382,9 +399,9 @@ export default function StudioInsightsPanel({
         <div className="mb-6 p-4 rounded-xl border border-white/[0.06] bg-white/[0.03]">
           <p className="text-xs leading-relaxed text-gray-400">
             Analysis runs first so you can review the transcript, metadata, and assessment. Nothing is archived or made public automatically.
-            {ownerAddress
+            {isAuthenticated
               ? " Archiving evidence afterward is optional and requires your explicit consent."
-              : " You can analyze without signing in; wallet sign-in is required only if you choose to archive evidence afterward."}
+              : " Analysis and archiving both require wallet sign-in; you will be prompted when you continue."}
           </p>
         </div>
       )}
@@ -595,7 +612,7 @@ export default function StudioInsightsPanel({
           )}
 
           {/* Arkiv Archive Status */}
-          {ownerAddress && (
+          {ownerAddress && isAuthenticated && (
             <div className="bg-gradient-to-r from-indigo-900/20 to-purple-900/20 p-4 rounded-2xl border border-indigo-500/10">
               <div className="flex items-start gap-3">
                 <div className="w-8 h-8 rounded-lg bg-indigo-500/10 flex items-center justify-center flex-shrink-0">
@@ -735,7 +752,7 @@ export default function StudioInsightsPanel({
             </div>
           )}
 
-          {!ownerAddress && (
+          {(!ownerAddress || !isAuthenticated) && (
             <div className="bg-white/[0.03] p-4 rounded-2xl border border-white/[0.06] flex items-start gap-3">
               <div className="w-8 h-8 rounded-lg bg-indigo-500/10 flex items-center justify-center flex-shrink-0">
                 <Database className="w-4 h-4 text-indigo-400" />

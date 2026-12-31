@@ -155,7 +155,7 @@ export default function RecordingStudio({
   const [isAdvancedMode, setIsAdvancedMode] = useState(false);
 
   // Auth and wallet state
-  const { isAuthenticated, address, signIn } = useAuth();
+  const { isAuthenticated, isAuthenticating, address, signIn } = useAuth();
   // Studio Mastery Settings (Ghost / Pro / VIP)
 
   // Agent verification
@@ -735,6 +735,9 @@ export default function RecordingStudio({
                     onApplyInsights={handleApplyInsights}
                     isVisible={true}
                     ownerAddress={address}
+                    isAuthenticated={isAuthenticated}
+                    isAuthenticating={isAuthenticating}
+                    onRequireAuth={signIn}
                   />
                 )}
 
