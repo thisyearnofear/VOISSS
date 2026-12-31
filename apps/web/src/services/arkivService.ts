@@ -64,15 +64,20 @@ export interface ArkivQueryOptions {
   /** Unix timestamp (ms) — filter entities created before this time */
   createdBefore?: number;
   limit?: number;
+  offset?: number;
 }
 
 export async function saveVoiceInsight(
   insight: VoiceInsightPayload,
-  ownerAddress: string
+  ownerAddress: string,
+  idempotencyKey?: string
 ): Promise<{ entityKey: string; txHash: string }> {
   const res = await fetch("/api/arkiv/save-insight", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
+    },
     body: JSON.stringify({ insight, ownerAddress }),
   });
   if (!res.ok) {
@@ -106,7 +111,8 @@ export async function saveHumanityCertificate(
 export async function saveInsightWithCertificate(
   insight: VoiceInsightPayload,
   cert: HumanityCertificatePayload,
-  ownerAddress: string
+  ownerAddress: string,
+  idempotencyKey?: string
 ): Promise<{
   insightEntityKey: string;
   certEntityKey: string;
@@ -114,7 +120,10 @@ export async function saveInsightWithCertificate(
 }> {
   const res = await fetch("/api/arkiv/save-batch", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
+    },
     body: JSON.stringify({ insight, cert, ownerAddress }),
   });
   if (!res.ok) {
@@ -137,6 +146,7 @@ function buildQueryParams(
   if (options.createdBefore)
     params.set("createdBefore", String(options.createdBefore));
   if (options.limit) params.set("limit", String(options.limit));
+  if (options.offset) params.set("offset", String(options.offset));
   if (options.parentInsightId)
     params.set("parentInsightId", options.parentInsightId);
   return params;

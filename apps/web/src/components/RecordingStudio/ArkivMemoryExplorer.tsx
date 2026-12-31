@@ -8,7 +8,6 @@ import {
   Shield,
   Brain,
   Mic,
-  Tag,
   FileText,
   Loader2,
   AlertTriangle,
@@ -32,6 +31,7 @@ import {
 
 interface ArkivMemoryExplorerProps {
   ownerAddress?: string | null;
+  onAnalyze?: () => void;
 }
 
 function StatusBadge({ status }: { status: string }) {
@@ -74,7 +74,6 @@ function MemoryCard({
 }) {
   const [expanded, setExpanded] = useState(false);
   const payload = entity.payload;
-  const txHash = entity.attributes.find((a) => a.key === "txHash")?.value;
   const createdAtMs = payload.createdAt
     ? new Date(payload.createdAt).getTime()
     : Date.now();
@@ -117,7 +116,7 @@ function MemoryCard({
             )}
             <button
               onClick={() => setExpanded(!expanded)}
-              className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-gray-400 hover:text-white transition-colors"
+              className="flex min-h-11 min-w-11 items-center justify-center rounded-lg bg-white/5 hover:bg-white/10 text-gray-400 hover:text-white transition-colors"
             >
               {expanded ? (
                 <ChevronUp className="w-4 h-4" />
@@ -263,7 +262,7 @@ function MemoryCard({
                   href={getArkivEntityUrl(entity.key)}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white/5 hover:bg-white/10 border border-white/[0.06] rounded-lg text-[10px] font-bold uppercase tracking-wider text-gray-400 hover:text-white transition-colors"
+                  className="inline-flex min-h-11 items-center gap-1.5 px-3 py-2 bg-white/5 hover:bg-white/10 border border-white/[0.06] rounded-lg text-[10px] font-bold uppercase tracking-wider text-gray-400 hover:text-white transition-colors"
                 >
                   <Database className="w-3 h-3" />
                   View Entity
@@ -285,6 +284,13 @@ function MemoryCard({
 
 type TimeFilter = "all" | "24h" | "7d" | "30d" | "90d";
 
+const PAGE_SIZE = 20;
+
+function mergeEntitiesByKey(existing: ArkivEntity[], incoming: ArkivEntity[]): ArkivEntity[] {
+  const seen = new Set(existing.map((entity) => entity.key));
+  return [...existing, ...incoming.filter((entity) => !seen.has(entity.key))];
+}
+
 function getTimeRange(filter: TimeFilter): { createdAfter?: number } {
   if (filter === "all") return {};
   const now = Date.now();
@@ -300,15 +306,25 @@ function getTimeRange(filter: TimeFilter): { createdAfter?: number } {
 
 export default function ArkivMemoryExplorer({
   ownerAddress,
+  onAnalyze,
 }: ArkivMemoryExplorerProps) {
   const [entities, setEntities] = useState<ArkivEntity[]>([]);
   const [certificates, setCertificates] = useState<ArkivEntity[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [searchInput, setSearchInput] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [timeFilter, setTimeFilter] = useState<TimeFilter>("all");
   const [hasNextPage, setHasNextPage] = useState(false);
-  const [totalCount, setTotalCount] = useState(0);
+  const [page, setPage] = useState(0);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+
+  useEffect(() => {
+    const timeout = window.setTimeout(() => {
+      setSearchQuery(searchInput.trim());
+    }, 400);
+    return () => window.clearTimeout(timeout);
+  }, [searchInput]);
 
   const loadMemories = useCallback(async () => {
     if (!ownerAddress) return;
@@ -320,32 +336,67 @@ export default function ArkivMemoryExplorer({
         queryVoiceInsights({
           ownerAddress,
           searchTerm: searchQuery || undefined,
-          limit: 20,
+          limit: PAGE_SIZE,
+          offset: 0,
           ...timeRange,
         }),
         queryHumanityCertificates({
           ownerAddress,
-          limit: 20,
+          limit: 100,
           ...timeRange,
         }),
       ]);
       setEntities(insightResult.entities);
       setCertificates(certResult.entities);
       setHasNextPage(insightResult.hasNextPage);
-      setTotalCount(insightResult.entities.length);
+      setPage(0);
     } catch (err) {
-      console.error("Failed to load Arkiv memories:", err);
+      console.error("Failed to load Arkiv evidence:", err);
       setError(
-        err instanceof Error ? err.message : "Failed to load memories from Arkiv"
+        err instanceof Error ? err.message : "Failed to load evidence from Arkiv"
       );
     } finally {
       setIsLoading(false);
     }
   }, [ownerAddress, searchQuery, timeFilter]);
 
+  const loadMore = useCallback(async () => {
+    if (!ownerAddress || isLoading || isLoadingMore || !hasNextPage) return;
+    const nextPage = page + 1;
+    setIsLoadingMore(true);
+    setError(null);
+    try {
+      const insightResult = await queryVoiceInsights({
+        ownerAddress,
+        searchTerm: searchQuery || undefined,
+        limit: PAGE_SIZE,
+        offset: nextPage * PAGE_SIZE,
+        ...getTimeRange(timeFilter),
+      });
+      setEntities((current) => mergeEntitiesByKey(current, insightResult.entities));
+      setHasNextPage(insightResult.hasNextPage);
+      setPage(nextPage);
+    } catch (err) {
+      console.error("Failed to load more Arkiv evidence:", err);
+      setError(
+        err instanceof Error ? err.message : "Failed to load more evidence from Arkiv"
+      );
+    } finally {
+      setIsLoadingMore(false);
+    }
+  }, [ownerAddress, isLoading, isLoadingMore, hasNextPage, page, searchQuery, timeFilter]);
+
   useEffect(() => {
+    if (!ownerAddress) {
+      setEntities([]);
+      setCertificates([]);
+      setHasNextPage(false);
+      setPage(0);
+      setError(null);
+      return;
+    }
     loadMemories();
-  }, [loadMemories]);
+  }, [loadMemories, ownerAddress]);
 
   const getCertificateForInsight = (insight: ArkivEntity) => {
     return certificates.find(
@@ -366,14 +417,14 @@ export default function ArkivMemoryExplorer({
               Evidence archive
             </h3>
             <p className="text-xs text-gray-500 font-medium">
-              Decentralized voice insights on Arkiv Rabdi Testnet
+              Wallet-owned public analysis artifacts on Arkiv Rabdi Testnet
             </p>
           </div>
         </div>
         <button
           onClick={loadMemories}
           disabled={isLoading}
-          className="flex items-center gap-2 px-4 py-2 bg-white/5 hover:bg-white/10 border border-white/[0.06] rounded-xl text-xs font-bold text-gray-400 hover:text-white transition-colors disabled:opacity-30"
+          className="flex min-h-11 items-center gap-2 px-4 py-2 bg-white/5 hover:bg-white/10 border border-white/[0.06] rounded-xl text-xs font-bold text-gray-400 hover:text-white transition-colors disabled:opacity-30"
         >
           {isLoading ? (
             <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -384,6 +435,18 @@ export default function ArkivMemoryExplorer({
         </button>
       </div>
 
+      <div className="p-4 rounded-xl border border-amber-500/20 bg-amber-500/5 flex items-start gap-3">
+        <AlertTriangle className="w-4 h-4 text-amber-300 mt-0.5 flex-shrink-0" />
+        <div>
+          <p className="text-xs font-bold text-amber-200">
+            Experimental public evidence on Rabdi Testnet
+          </p>
+          <p className="mt-1 text-xs leading-relaxed text-amber-100/60">
+            Artifacts are public and wallet-owned. They are useful provenance signals, not legal proof or identity verification. Initial lifetime is approximately 182 days and renewal is not yet available in this interface.
+          </p>
+        </div>
+      </div>
+
       {/* Filters */}
       <div className="flex flex-col sm:flex-row gap-3">
         {/* Search */}
@@ -391,11 +454,13 @@ export default function ArkivMemoryExplorer({
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-600" />
           <input
             type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && loadMemories()}
-            placeholder="Search your voice memories..."
-            className="w-full pl-10 pr-4 py-2.5 bg-[#0F0F0F] border border-[#2A2A2A] rounded-xl text-sm text-white placeholder:text-gray-600 focus:outline-none focus:border-purple-500/30 transition-colors"
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") setSearchQuery(searchInput.trim());
+            }}
+            placeholder="Search evidence by title..."
+            className="w-full min-h-11 pl-10 pr-4 py-2.5 bg-[#0F0F0F] border border-[#2A2A2A] rounded-xl text-sm text-white placeholder:text-gray-600 focus:outline-none focus:border-purple-500/30 transition-colors"
           />
         </div>
 
@@ -406,7 +471,7 @@ export default function ArkivMemoryExplorer({
             <button
               key={f}
               onClick={() => setTimeFilter(f)}
-              className={`px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-colors ${
+              className={`min-h-11 px-3 py-2 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-colors ${
                 timeFilter === f
                   ? "bg-purple-500/20 text-purple-400"
                   : "text-gray-500 hover:text-gray-300"
@@ -434,7 +499,7 @@ export default function ArkivMemoryExplorer({
         <div className="p-8 text-center bg-[#1A1A1A]/50 border border-[#2A2A2A] rounded-2xl">
           <Database className="w-10 h-10 text-gray-700 mx-auto mb-3" />
           <p className="text-sm text-gray-500 font-medium">
-            Connect your wallet to view your Arkiv memory archive
+            Connect your wallet to view your evidence archive
           </p>
         </div>
       )}
@@ -443,7 +508,7 @@ export default function ArkivMemoryExplorer({
       {isLoading && entities.length === 0 && (
         <div className="flex flex-col items-center justify-center py-12 gap-3">
           <div className="w-8 h-8 border-2 border-purple-500 border-t-transparent rounded-full animate-spin" />
-          <p className="text-sm text-gray-500">Querying Rabdi Testnet...</p>
+          <p className="text-sm text-gray-500">Loading evidence from Rabdi Testnet...</p>
         </div>
       )}
 
@@ -453,9 +518,19 @@ export default function ArkivMemoryExplorer({
           <FileText className="w-10 h-10 text-gray-700 mx-auto mb-3" />
           <p className="text-sm text-gray-500 font-medium">
             {searchQuery || timeFilter !== "all"
-              ? "No memories match your filters"
-              : "No voice memories archived yet. Generate insights to save them to Arkiv."}
+              ? "No evidence matches your filters"
+              : "No evidence archived yet. Analyze a version to create wallet-owned evidence."}
           </p>
+          {!searchQuery && timeFilter === "all" && onAnalyze && (
+            <button
+              type="button"
+              onClick={onAnalyze}
+              className="mt-4 inline-flex min-h-11 items-center gap-2 px-4 py-2 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold transition-colors"
+            >
+              <Brain className="w-4 h-4" />
+              Analyze active version
+            </button>
+          )}
         </div>
       )}
 
@@ -469,14 +544,13 @@ export default function ArkivMemoryExplorer({
           ))}
       </div>
 
-      {/* Pagination */}
-      {hasNextPage && (
+      {hasNextPage && entities.length > 0 && (
         <button
-          onClick={loadMemories}
-          disabled={isLoading}
-          className="w-full flex items-center justify-center gap-2 py-3 bg-[#1A1A1A] border border-[#2A2A2A] rounded-xl text-xs font-bold text-gray-400 hover:text-white hover:border-purple-500/20 transition-colors disabled:opacity-30"
+          onClick={loadMore}
+          disabled={isLoading || isLoadingMore}
+          className="w-full flex min-h-11 items-center justify-center gap-2 py-3 bg-[#1A1A1A] border border-[#2A2A2A] rounded-xl text-xs font-bold text-gray-400 hover:text-white hover:border-purple-500/20 transition-colors disabled:opacity-30"
         >
-          {isLoading ? (
+          {isLoadingMore ? (
             <Loader2 className="w-3.5 h-3.5 animate-spin" />
           ) : (
             <>
@@ -491,13 +565,13 @@ export default function ArkivMemoryExplorer({
       {entities.length > 0 && (
         <div className="flex items-center justify-between pt-4 border-t border-[#2A2A2A]">
           <p className="text-[10px] text-gray-600 font-medium">
-            {entities.length} memories shown
+            {entities.length} evidence artifacts shown
             {hasNextPage && " · more available"}
           </p>
           <div className="flex items-center gap-2">
             <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
             <span className="text-[10px] text-gray-600">
-              Rabdi Testnet · Chain ID 7794095 · ~182d initial lifetime, renewable
+              Rabdi Testnet · Chain ID 7794095 · ~182d initial lifetime · renewal UI pending
             </span>
           </div>
         </div>

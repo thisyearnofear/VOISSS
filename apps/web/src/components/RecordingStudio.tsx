@@ -553,7 +553,7 @@ export default function RecordingStudio({
                 className="text-sm text-gray-400"
               >
                 {isAdvancedMode
-                  ? "Optional transformation and version tools"
+                  ? "Optional analysis, evidence, transformation, and version tools"
                   : "Preview, title, license, and save your recording"}
               </p>
             </div>
@@ -574,7 +574,7 @@ export default function RecordingStudio({
               
               {!isAdvancedMode && (
                 <div className="absolute -top-12 left-1/2 -translate-x-1/2 w-48 bg-black/90 border border-white/10 p-2 rounded text-[10px] lowercase text-zinc-400 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-50 normal-case">
-                  Unlock optional transformation, dubbing, and version-management tools.
+                  Unlock optional analysis, evidence, transformation, dubbing, and version-management tools.
                   <div className="absolute bottom-[-4px] left-1/2 -translate-x-1/2 w-2 h-2 bg-black border-r border-b border-white/10 rotate-45" />
                 </div>
               )}
@@ -645,7 +645,7 @@ export default function RecordingStudio({
                     {activeTool === "clone" && "Contributor Clone"}
                     {activeTool === "dub" && "Global Dubbing"}
                     {activeTool === "script" && "Transcript & Edit"}
-                    {activeTool === "insights" && "Gemini Insights"}
+                    {activeTool === "insights" && "Analyze & archive evidence"}
                     {activeTool === "memory" && "Evidence archive"}
                   </h3>
                   <button
@@ -740,7 +740,10 @@ export default function RecordingStudio({
 
                 {activeTool === "memory" && (
                   <Suspense fallback={<PanelLoadingFallback />}>
-                    <ArkivMemoryExplorer ownerAddress={address} />
+                    <ArkivMemoryExplorer
+                      ownerAddress={address}
+                      onAnalyze={() => setActiveTool("insights")}
+                    />
                   </Suspense>
                 )}
               </div>

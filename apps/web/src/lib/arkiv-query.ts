@@ -95,6 +95,7 @@ export interface QueryFilters {
   searchTerm?: string;
   /** Max results per page */
   limit?: number;
+  offset?: number;
 }
 
 export interface QueryResult {
@@ -172,6 +173,11 @@ function baseExpressions(
 function pageLimit(input: number | undefined): number {
   if (input === undefined || !Number.isFinite(input)) return 50;
   return Math.min(Math.max(Math.floor(input), 1), 100);
+}
+
+function pageOffset(input: number | undefined): number {
+  if (input === undefined || !Number.isFinite(input)) return 0;
+  return Math.max(Math.floor(input), 0);
 }
 
 async function fetchInsightPage(filters: QueryFilters, offset: number): Promise<QueryResult> {
@@ -270,14 +276,19 @@ export async function queryVoiceInsights(
   filters: QueryFilters = {}
 ): Promise<QueryResult> {
   const cacheKey = "queryVoiceInsights";
+  const useCache = !filters.ownerAddress;
 
-  const cached = queryCache.get(cacheKey, filters);
-  if (cached) {
-    return cached;
+  if (useCache) {
+    const cached = queryCache.get(cacheKey, filters);
+    if (cached) {
+      return cached;
+    }
   }
 
-  const output = await fetchInsightPage(filters, 0);
-  queryCache.set(cacheKey, filters, output);
+  const output = await fetchInsightPage(filters, pageOffset(filters.offset));
+  if (useCache) {
+    queryCache.set(cacheKey, filters, output);
+  }
   return output;
 }
 
@@ -285,13 +296,18 @@ export async function queryHumanityCertificates(
   filters: QueryFilters & { parentInsightId?: string } = {}
 ): Promise<QueryResult> {
   const cacheKey = "queryHumanityCertificates";
+  const useCache = !filters.ownerAddress;
 
-  const cached = queryCache.get(cacheKey, filters);
-  if (cached) {
-    return cached;
+  if (useCache) {
+    const cached = queryCache.get(cacheKey, filters);
+    if (cached) {
+      return cached;
+    }
   }
 
-  const output = await fetchCertificatePage(filters, 0);
-  queryCache.set(cacheKey, filters, output);
+  const output = await fetchCertificatePage(filters, pageOffset(filters.offset));
+  if (useCache) {
+    queryCache.set(cacheKey, filters, output);
+  }
   return output;
 }

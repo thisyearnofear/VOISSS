@@ -17,7 +17,8 @@ import {
 } from "lucide-react";
 import {
   saveVoiceInsight,
-  saveHumanityCertificate,
+  saveInsightWithCertificate,
+  getArkivEntityUrl,
   getArkivTxExplorerUrl,
 } from "@/services/arkivService";
 
@@ -136,11 +137,12 @@ export default function StudioInsightsPanel({
   >( "idle");
   const [arkivResult, setArkivResult] = useState<{
     insightKey?: string;
-    insightTx?: string;
     certKey?: string;
-    certTx?: string;
+    txHash?: string;
   } | null>(null);
   const [arkivSaveError, setArkivSaveError] = useState<string | null>(null);
+  const [archiveConsentChecked, setArchiveConsentChecked] = useState(false);
+  const [archiveIdempotencyKey, setArchiveIdempotencyKey] = useState<string | null>(null);
 
   const handleGenerateInsights = useCallback(async () => {
     if (!audioBlob) return;
@@ -154,6 +156,8 @@ export default function StudioInsightsPanel({
     setArkivSaveStatus("idle");
     setArkivResult(null);
     setArkivSaveError(null);
+    setArchiveConsentChecked(false);
+    setArchiveIdempotencyKey(null);
 
     try {
       const formData = new FormData();
@@ -216,6 +220,7 @@ export default function StudioInsightsPanel({
                 break;
 
               case "complete":
+                setArchiveIdempotencyKey(crypto.randomUUID());
                 setInsights({
                   title: parsed.insights?.title || "Untitled",
                   summary: parsed.insights?.summary || [],
@@ -276,40 +281,54 @@ export default function StudioInsightsPanel({
   };
 
   const handleArchiveToArkiv = async () => {
-    if (!insights || !ownerAddress || arkivSaveStatus === "saving") return;
+    if (
+      !insights ||
+      !ownerAddress ||
+      arkivSaveStatus === "saving" ||
+      !archiveConsentChecked
+    ) {
+      return;
+    }
 
     setArkivSaveStatus("saving");
     setArkivSaveError(null);
     try {
-      const insightResult = await saveVoiceInsight(
-        {
-          transcript: insights.transcript || transcript || "",
-          title: insights.title,
-          summary: insights.summary,
-          tags: insights.tags,
-          actionItems: insights.actionItems,
-          provider: insights.provider,
-          model: insights.model,
-          mode: insights.mode,
-        },
-        ownerAddress
-      );
+      const insightPayload = {
+        transcript: insights.transcript || transcript || "",
+        title: insights.title,
+        summary: insights.summary,
+        tags: insights.tags,
+        actionItems: insights.actionItems,
+        provider: insights.provider,
+        model: insights.model,
+        mode: insights.mode,
+      };
 
-      let certResult: { entityKey: string; txHash: string } | undefined;
+      let insightKey: string | undefined;
+      let certKey: string | undefined;
+      let txHash: string | undefined;
+
       if (insights.humanityCertificate) {
-        certResult = await saveHumanityCertificate(
+        const batchResult = await saveInsightWithCertificate(
+          insightPayload,
           insights.humanityCertificate,
-          insightResult.entityKey,
-          ownerAddress
+          ownerAddress,
+          archiveIdempotencyKey || undefined
         );
+        insightKey = batchResult.insightEntityKey;
+        certKey = batchResult.certEntityKey;
+        txHash = batchResult.txHash;
+      } else {
+        const insightResult = await saveVoiceInsight(
+          insightPayload,
+          ownerAddress,
+          archiveIdempotencyKey || undefined
+        );
+        insightKey = insightResult.entityKey;
+        txHash = insightResult.txHash;
       }
 
-      setArkivResult({
-        insightKey: insightResult.entityKey,
-        insightTx: insightResult.txHash,
-        certKey: certResult?.entityKey,
-        certTx: certResult?.txHash,
-      });
+      setArkivResult({ insightKey, certKey, txHash });
       setArkivSaveStatus("saved");
     } catch (arkivErr) {
       console.error("Arkiv save failed:", arkivErr);
@@ -319,9 +338,6 @@ export default function StudioInsightsPanel({
       );
     }
   };
-
-  const activeSteps = pipelineSteps.filter((s) => s.status !== "pending" || isLoading);
-  const hasVisibleSteps = activeSteps.length > 0 && (isLoading || insights);
 
   return (
     <div className="bg-[#111111] rounded-2xl p-6 mb-8 border border-purple-500/20 shadow-[0_0_50px_rgba(214,255,42,0.1)] relative overflow-hidden group">
@@ -334,10 +350,10 @@ export default function StudioInsightsPanel({
           </div>
           <div>
             <h3 className="text-lg font-bold text-white tracking-tight">
-              Studio Insights
+              Analyze & archive evidence
             </h3>
             <p className="text-xs text-gray-500 font-medium">
-              AI-powered transcription, metadata & trust signals
+              Transcription, metadata, and optional wallet-owned evidence
             </p>
           </div>
         </div>
@@ -345,7 +361,7 @@ export default function StudioInsightsPanel({
           <button
             onClick={handleGenerateInsights}
             disabled={isLoading || !audioBlob}
-            className="flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white text-sm font-bold rounded-xl transition-all shadow-lg active:scale-95 disabled:opacity-30 disabled:cursor-not-allowed group"
+            className="flex min-h-11 items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white text-sm font-bold rounded-xl transition-all shadow-lg active:scale-95 disabled:opacity-30 disabled:cursor-not-allowed group"
           >
             {isLoading ? (
               <>
@@ -355,12 +371,23 @@ export default function StudioInsightsPanel({
             ) : (
               <>
                 <Zap className="w-4 h-4 group-hover:animate-pulse" />
-                Analyze Version
+                Analyze active version
               </>
             )}
           </button>
         )}
       </div>
+
+      {!insights && !isLoading && (
+        <div className="mb-6 p-4 rounded-xl border border-white/[0.06] bg-white/[0.03]">
+          <p className="text-xs leading-relaxed text-gray-400">
+            Analysis runs first so you can review the transcript, metadata, and assessment. Nothing is archived or made public automatically.
+            {ownerAddress
+              ? " Archiving evidence afterward is optional and requires your explicit consent."
+              : " You can analyze without signing in; wallet sign-in is required only if you choose to archive evidence afterward."}
+          </p>
+        </div>
+      )}
 
       {/* Pipeline Progress */}
       {(isLoading || showPipeline) && (
@@ -570,79 +597,156 @@ export default function StudioInsightsPanel({
           {/* Arkiv Archive Status */}
           {ownerAddress && (
             <div className="bg-gradient-to-r from-indigo-900/20 to-purple-900/20 p-4 rounded-2xl border border-indigo-500/10">
-              <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-lg bg-indigo-500/10 flex items-center justify-center">
+              <div className="flex items-start gap-3">
+                <div className="w-8 h-8 rounded-lg bg-indigo-500/10 flex items-center justify-center flex-shrink-0">
                   <Database className="w-4 h-4 text-indigo-400" />
                 </div>
-                <div className="flex-1">
+                <div className="flex-1 min-w-0">
                   {arkivSaveStatus === "idle" && (
-                    <div className="flex items-center justify-between gap-3">
-                      <p className="text-xs text-gray-500">
-                        Optional: archive this analysis to Arkiv Rabdi Testnet. Initial entities live up to ~182 days and can be renewed. Nothing is written automatically.
-                      </p>
-                      <button
-                        type="button"
-                        onClick={handleArchiveToArkiv}
-                        className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition-colors"
-                      >
-                        Archive analysis
-                      </button>
+                    <div className="space-y-3">
+                      <div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h4 className="text-sm font-bold text-white">
+                            Archive this analysis publicly?
+                          </h4>
+                          <span className="px-2 py-0.5 rounded-md bg-indigo-500/10 border border-indigo-500/20 text-[10px] font-bold uppercase tracking-wider text-indigo-300">
+                            Experimental · Rabdi Testnet
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs leading-relaxed text-gray-500">
+                          VOISSS will write the complete analysis artifact — including the title, summary, tags, transcript, action items/captions, provider/model metadata, and any automated human-likeness assessment — to Arkiv, pay the testnet gas, and transfer entity ownership to your wallet. This is evidence infrastructure, not legal proof or identity verification. Initial lifetime is approximately 182 days; renewal keeps the artifact public for longer.
+                        </p>
+                      </div>
+
+                      <label className="flex min-h-11 items-start gap-2.5 py-2 text-xs text-gray-300 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={archiveConsentChecked}
+                          onChange={(event) => setArchiveConsentChecked(event.target.checked)}
+                          className="mt-0.5 h-4 w-4 rounded border-gray-600 bg-black/20 text-indigo-500 focus:ring-indigo-500 focus:ring-offset-0"
+                        />
+                        <span>
+                          I understand this analysis artifact will be public on Arkiv Rabdi Testnet.
+                        </span>
+                      </label>
+
+                      <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={handleArchiveToArkiv}
+                          disabled={!archiveConsentChecked}
+                          className="min-h-11 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                        >
+                          Archive evidence publicly
+                        </button>
+                        <p className="text-[10px] text-gray-600">
+                          Nothing is written automatically.
+                        </p>
+                      </div>
                     </div>
                   )}
+
                   {arkivSaveStatus === "saving" && (
-                    <div className="flex items-center gap-2">
-                      <Loader2 className="w-3 h-3 animate-spin text-indigo-400" />
-                      <p className="text-xs text-indigo-300 font-medium">
-                        Archiving to Arkiv Rabdi Testnet...
-                      </p>
+                    <div className="flex items-center gap-2 min-h-11">
+                      <Loader2 className="w-4 h-4 animate-spin text-indigo-400" />
+                      <div>
+                        <p className="text-xs text-indigo-300 font-medium">
+                          Writing evidence and transferring ownership...
+                        </p>
+                        <p className="text-[10px] text-gray-600">
+                          This can take a few seconds on Rabdi Testnet.
+                        </p>
+                      </div>
                     </div>
                   )}
+
                   {arkivSaveStatus === "saved" && arkivResult && (
-                    <div className="space-y-1">
-                      <p className="text-xs text-emerald-300 font-bold flex items-center gap-1.5">
-                        <Check className="w-3 h-3" />
-                        Archived to Arkiv Rabdi Testnet
-                      </p>
+                    <div className="space-y-2">
+                      <div>
+                        <p className="text-sm text-emerald-300 font-bold flex items-center gap-1.5">
+                          <Check className="w-4 h-4" />
+                          Evidence archived — owned by your wallet
+                        </p>
+                        <p className="mt-1 text-xs text-gray-500">
+                          Ownership was transferred to {ownerAddress.slice(0, 6)}...{ownerAddress.slice(-4)}. The artifact remains public until expiry, or longer if renewed.
+                        </p>
+                      </div>
                       <div className="flex items-center gap-2 flex-wrap">
-                        {arkivResult.insightTx && (
+                        {arkivResult.insightKey && (
                           <a
-                            href={getArkivTxExplorerUrl(arkivResult.insightTx)}
+                            href={getArkivEntityUrl(arkivResult.insightKey)}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-[10px] text-indigo-400 hover:text-indigo-300 underline underline-offset-2"
+                            className="inline-flex min-h-11 items-center gap-1.5 px-3 py-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-indigo-300 hover:text-indigo-200 transition-colors"
                           >
-                            Insight Tx
-                            <ExternalLink className="w-2.5 h-2.5" />
+                            Analysis entity
+                            <ExternalLink className="w-3 h-3" />
                           </a>
                         )}
-                        {arkivResult.certTx && (
+                        {arkivResult.certKey && (
                           <a
-                            href={getArkivTxExplorerUrl(arkivResult.certTx)}
+                            href={getArkivEntityUrl(arkivResult.certKey)}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-[10px] text-emerald-400 hover:text-emerald-300 underline underline-offset-2"
+                            className="inline-flex min-h-11 items-center gap-1.5 px-3 py-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-emerald-300 hover:text-emerald-200 transition-colors"
                           >
-                            Assessment Tx
-                            <ExternalLink className="w-2.5 h-2.5" />
+                            Assessment entity
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
+                        )}
+                        {arkivResult.txHash && (
+                          <a
+                            href={getArkivTxExplorerUrl(arkivResult.txHash)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex min-h-11 items-center gap-1.5 px-3 py-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-gray-300 hover:text-white transition-colors"
+                          >
+                            Ownership transaction
+                            <ExternalLink className="w-3 h-3" />
                           </a>
                         )}
                       </div>
                     </div>
                   )}
+
                   {arkivSaveStatus === "error" && (
-                    <div className="space-y-1">
+                    <div className="space-y-2">
                       <p className="text-xs text-red-300 font-medium flex items-center gap-1.5">
-                        <AlertTriangle className="w-3 h-3" />
-                        Arkiv archive failed
+                        <AlertTriangle className="w-4 h-4" />
+                        Evidence archive failed
                       </p>
                       {arkivSaveError && (
-                        <p className="text-[10px] text-red-400/70">
+                        <p className="text-xs text-red-400/70">
                           {arkivSaveError}
                         </p>
                       )}
+                      <button
+                        type="button"
+                        onClick={handleArchiveToArkiv}
+                        disabled={!archiveConsentChecked}
+                        className="min-h-11 px-4 py-2 rounded-lg bg-red-900/30 hover:bg-red-900/40 border border-red-500/20 text-red-200 text-xs font-bold transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                      >
+                        Try archiving again
+                      </button>
                     </div>
                   )}
                 </div>
+              </div>
+            </div>
+          )}
+
+          {!ownerAddress && (
+            <div className="bg-white/[0.03] p-4 rounded-2xl border border-white/[0.06] flex items-start gap-3">
+              <div className="w-8 h-8 rounded-lg bg-indigo-500/10 flex items-center justify-center flex-shrink-0">
+                <Database className="w-4 h-4 text-indigo-400" />
+              </div>
+              <div>
+                <p className="text-sm font-bold text-gray-200">
+                  Optional evidence archiving requires wallet sign-in
+                </p>
+                <p className="mt-1 text-xs leading-relaxed text-gray-500">
+                  Sign in to archive this analysis as a public wallet-owned artifact on Arkiv Rabdi Testnet. Nothing is written automatically.
+                </p>
               </div>
             </div>
           )}

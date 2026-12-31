@@ -20,6 +20,9 @@ export async function GET(req: NextRequest): Promise<Response> {
       limit: searchParams.get("limit")
         ? parseInt(searchParams.get("limit")!, 10)
         : undefined,
+      offset: searchParams.get("offset")
+        ? parseInt(searchParams.get("offset")!, 10)
+        : undefined,
       createdAfter: searchParams.get("createdAfter")
         ? parseInt(searchParams.get("createdAfter")!, 10)
         : undefined,

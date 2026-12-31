@@ -8,6 +8,7 @@ import {
   FileText,
   Database,
   Fingerprint,
+  Brain,
 } from "lucide-react";
 import VersionComparison from "./VersionComparison";
 
@@ -21,7 +22,7 @@ interface VersionSelectionProps {
   onSetActive: (versionId: string) => void;
   onDeleteVersion: (versionId: string) => void;
   onOpenTool: (
-    tool: "voice" | "clone" | "dub" | "script" | "memory",
+    tool: "voice" | "clone" | "dub" | "script" | "insights" | "memory",
     versionId?: string
   ) => void;
 }
@@ -90,10 +91,18 @@ export default function VersionSelection({
             Select versions to save to Base/IPFS
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap justify-end">
+          <button
+            onClick={() => onOpenTool("insights", activeVersionId)}
+            className="flex min-h-11 items-center gap-1.5 px-3 py-2 bg-purple-500/10 hover:bg-purple-500/20 border border-purple-500/20 rounded-lg text-xs font-bold text-purple-300 hover:text-purple-200 transition-colors"
+            title="Analyze the active version and optionally archive evidence"
+          >
+            <Brain className="w-3.5 h-3.5" />
+            Analyze active version
+          </button>
           <button
             onClick={() => onOpenTool("memory")}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/20 rounded-lg text-xs font-bold text-indigo-300 hover:text-indigo-200 transition-colors"
+            className="flex min-h-11 items-center gap-1.5 px-3 py-2 bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/20 rounded-lg text-xs font-bold text-indigo-300 hover:text-indigo-200 transition-colors"
             title="Open evidence archive"
           >
             <Database className="w-3.5 h-3.5" />
